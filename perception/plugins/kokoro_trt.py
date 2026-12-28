@@ -17,13 +17,22 @@ source release and KokoroORT runs the same three stages on ONNX Runtime's CUDA
 provider. The adapter picks whichever the release holds.
 """
 
+from contextlib import contextmanager
+import ctypes
+import gc
 import html
 import json
 import logging
 import re
+import tempfile
 import threading
 from pathlib import Path
 from time import monotonic
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX
+    fcntl = None
 
 import numpy as np
 
@@ -159,6 +168,42 @@ class SequenceTooLong(ValueError):
     """Predicted audio exceeds the decoder profile; the caller re-splits the text."""
 
 
+def _malloc_trim() -> None:
+    try:
+        trim = ctypes.CDLL("libc.so.6").malloc_trim
+        trim.argtypes = [ctypes.c_size_t]
+        trim(0)
+    except Exception:
+        pass
+
+
+@contextmanager
+def _trt_load_lock(model_dir: Path):
+    """Serialize TensorRT plan deserialization across concurrent containers sharing /models."""
+    if fcntl is None:
+        yield
+        return
+    lock_file = None
+    for candidate in (Path(model_dir) / ".trt_load.lock",
+                      Path(tempfile.gettempdir()) / "kokoro_trt_load.lock"):
+        try:
+            lock_file = open(candidate, "a+")
+            break
+        except OSError:
+            continue
+    if lock_file is None:
+        yield
+        return
+    try:
+        fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(lock_file.fileno(), fcntl.LOCK_UN)
+        finally:
+            lock_file.close()
+
+
 class KokoroTRT:
     def __init__(self, encoder_plan, acoustic_plan, *, vocoder_plan, device_id=0):
         import tensorrt as trt
@@ -176,25 +221,30 @@ class KokoroTRT:
             if not self._dynamic_activation:
                 trt.init_libnvinfer_plugins(self._logger, '')
             self._runtime = trt.Runtime(self._logger)
-            for path in paths:
-                engine = self._runtime.deserialize_cuda_engine(Path(path).read_bytes())
-                if engine is None:
-                    raise RuntimeError(f"Cannot deserialize TensorRT plan: {path}")
-                self._engines.append(engine)
-                context = (engine.create_execution_context(
-                    strategy=trt.ExecutionContextAllocationStrategy.USER_MANAGED)
-                    if self._dynamic_activation else engine.create_execution_context_without_device_memory())
-                if context is None:
-                    raise RuntimeError(f"Cannot create TensorRT context: {path}")
-                self._contexts.append(context)
-            # TRT8 uses one shared engine-sized arena. TRT10 sizes it on demand.
-            self._activation_bytes = 0
-            if not self._dynamic_activation:
-                self._activation_bytes = max(engine.device_memory_size for engine in self._engines)
-                if self._activation_bytes:
-                    pointer = self._buffer('activation', self._activation_bytes)
-                    for context in self._contexts:
-                        context.device_memory = pointer
+            with _trt_load_lock(Path(encoder_plan).parent):
+                for path in paths:
+                    blob = Path(path).read_bytes()
+                    engine = self._runtime.deserialize_cuda_engine(blob)
+                    del blob
+                    gc.collect()
+                    _malloc_trim()
+                    if engine is None:
+                        raise RuntimeError(f"Cannot deserialize TensorRT plan: {path}")
+                    self._engines.append(engine)
+                    context = (engine.create_execution_context(
+                        strategy=trt.ExecutionContextAllocationStrategy.USER_MANAGED)
+                        if self._dynamic_activation else engine.create_execution_context_without_device_memory())
+                    if context is None:
+                        raise RuntimeError(f"Cannot create TensorRT context: {path}")
+                    self._contexts.append(context)
+                # TRT8 uses one shared engine-sized arena. TRT10 sizes it on demand.
+                self._activation_bytes = 0
+                if not self._dynamic_activation:
+                    self._activation_bytes = max(engine.device_memory_size for engine in self._engines)
+                    if self._activation_bytes:
+                        pointer = self._buffer('activation', self._activation_bytes)
+                        for context in self._contexts:
+                            context.device_memory = pointer
             vocoder = {'features', 'f0', 'style'}
             contracts = [({'tokens', 'style', 'speed'}, {'d', 't_en', 'duration'}),
                          ({'d', 't_en', 'indices', 'style'}, {'features', 'f0'}),

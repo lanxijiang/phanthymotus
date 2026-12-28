@@ -11,6 +11,8 @@ from datetime import date
 from dataclasses import replace
 from decimal import Decimal
 from functools import lru_cache
+import ctypes
+import gc
 from itertools import accumulate, groupby
 import importlib.util
 import json
@@ -3500,6 +3502,160 @@ class _TermMatcher:
         return "".join(out)
 
 
+_JP_ONSET = ("", "b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "ng", "gw", "kw", "w", "h", "z", "c", "s", "j")
+_JP_NUCLEUS = ("aa", "a", "e", "i", "o", "u")
+_JP_RHYME = ("oe", "oen", "oeng", "oet", "oek", "eoi", "eon", "eot", "yu", "yun", "yut", "m", "ng")
+_JP_CODA = ("", "i", "u", "m", "n", "ng", "p", "t", "k")
+_JP_ONSET_IDX = {v: i for i, v in enumerate(_JP_ONSET)}
+_JP_NUCLEUS_IDX = {v: i for i, v in enumerate(_JP_NUCLEUS)}
+_JP_RHYME_IDX = {v: i + 54 for i, v in enumerate(_JP_RHYME)}
+_JP_CODA_IDX = {v: i for i, v in enumerate(_JP_CODA)}
+_JP_SYL_RE = re.compile(r"^([gk]w?|ng|[bpmfdtnlhwzcsj]?)(?![1-6]?$)((aa?|oe?|eo?|y?u|i?)(ng|[iumnptk]?))([1-6]?)$")
+_JP_ALNUM_RE = re.compile(r"[a-zA-Z0-9]+")
+_JP_ONSET_IPA = ("", "p", "pʰ", "m", "f", "t", "tʰ", "n", "l", "k", "kʰ", "ŋ", "kʷ", "kʷʰ", "w", "h", "t͡s", "t͡sʰ", "s", "j")
+_JP_NUCLEUS_IPA = ("aː", "ɐ", "ɛː", "iː", "ɔː", "uː", "œː", "ɵ", "yː")
+_JP_CODA_IPA = ("", "i̯", "u̯", "m", "n", "ŋ", "p̚", "t̚", "k̚")
+_JP_TONE_IPA = ("˥", "˧˥", "˧", "˨˩", "˩˧", "˨")
+_JP_NUCLEUS_MAP = dict(zip((*_JP_NUCLEUS, "oe", "eo", "yu"), _JP_NUCLEUS_IPA))
+_JP_CODA_MAP = dict(zip(_JP_CODA, _JP_CODA_IPA))
+_JP_RHYME_IPA = {
+    **{i: _JP_NUCLEUS_MAP[r[:2]] + _JP_CODA_MAP[r[2:]] for i, r in enumerate(_JP_RHYME[:-2], 54)},
+    19: "ei̯", 32: "eŋ", 35: "ek̚", 38: "ou̯", 50: "oŋ", 53: "ok̚", 59: "ɵy̑", 65: "m̩", 66: "ŋ̍",
+}
+
+
+@lru_cache(maxsize=4096)
+def _jp_id_to_ipa(code: int) -> str:
+    onset_id = code // 402
+    rhyme_id = (code % 402) // 6
+    tone_id = code % 6
+    return (
+        _JP_ONSET_IPA[onset_id]
+        + _JP_RHYME_IPA.get(rhyme_id, _JP_NUCLEUS_IPA[rhyme_id // 9] + _JP_CODA_IPA[rhyme_id % 9])
+        + _JP_TONE_IPA[tone_id]
+    )
+
+
+def _jp_syl_to_id(syl: str) -> int:
+    match = _JP_SYL_RE.match(syl)
+    if not match:
+        raise ValueError(f"Invalid jyutping: {syl!r}")
+    onset_s, rhyme_s, nucleus_s, coda_s, tone_s = match.groups()
+    onset_id = _JP_ONSET_IDX[onset_s]
+    rhyme_id = _JP_RHYME_IDX.get(rhyme_s)
+    if rhyme_id is None:
+        rhyme_id = _JP_CODA_IDX[coda_s] + _JP_NUCLEUS_IDX[nucleus_s] * 9
+    tone_id = int(tone_s) - 1
+    return tone_id + rhyme_id * 6 + onset_id * 402
+
+
+class _LeanJyutping:
+    """Memory-lean ToJyutping trie reader (~10 MiB vs ~70 MiB per instance).
+
+    Reads the bundled `ToJyutping/trie.txt` into a flat dict storing only the
+    primary reading (`v[0]`), matching `ToJyutping.customize(...).get_ipa_list()`
+    output bit-for-bit without allocating nested Node dicts or Jyutping dataclasses.
+    """
+
+    def __init__(self, trie_path: Path, custom_readings=None):
+        s = Path(trie_path).read_text(encoding="utf-8")
+        table = {}
+        max_len_by_first = {}
+        stack = [""]
+        i = 1
+        while stack:
+            cur = stack[-1]
+            while ord(s[i]) >= 256:
+                cur += s[i]
+                i += 1
+            d = len(cur)
+            first_val = None
+            while ord(s[i]) < 123:
+                c = 0
+                if first_val is None:
+                    w = []
+                    while c < d:
+                        w.append((ord(s[i]) - 33) * 90 + (ord(s[i + 1]) - 33))
+                        i += 2
+                        if s[i] == "~":
+                            i += 1
+                        else:
+                            c += 1
+                    first_val = w[0] if len(w) == 1 else tuple(w)
+                else:
+                    while c < d:
+                        i += 2
+                        if s[i] == "~":
+                            i += 1
+                        else:
+                            c += 1
+            if first_val is not None:
+                table[cur] = first_val
+                ch0 = cur[0]
+                if d > max_len_by_first.get(ch0, 0):
+                    max_len_by_first[ch0] = d
+            if s[i] == "{":
+                i += 1
+                stack.append(cur)
+            elif s[i] == "}":
+                i += 1
+                stack.pop()
+        del s
+        if custom_readings:
+            for k, v in custom_readings.items():
+                if not k:
+                    raise ValueError(f"Error customizing value {v!r}: Empty key")
+                if v is None or v == []:
+                    table.pop(k, None)
+                    continue
+                raw = v if isinstance(v, str) else v[0]
+                syls = _JP_ALNUM_RE.findall(raw)
+                if not syls or len(k) not in (1, len(syls)):
+                    raise ValueError(f"Error customizing key {k!r}: invalid value {v!r}")
+                ids = [_jp_syl_to_id(syl) for syl in syls]
+                table[k] = ids[0] if len(ids) == 1 else tuple(ids)
+                ch0 = k[0]
+                if len(k) > max_len_by_first.get(ch0, 0):
+                    max_len_by_first[ch0] = len(k)
+        self._table = table
+        self._max_len_by_first = max_len_by_first
+
+    def get_ipa_list(self, s: str):
+        table = self._table
+        ml_map = self._max_len_by_first
+        out = []
+        i = 0
+        n = len(s)
+        while i < n:
+            ch = s[i]
+            ml = ml_map.get(ch, 0)
+            if ml:
+                limit = min(ml, n - i)
+                matched_len = 0
+                matched_val = None
+                for length in range(limit, 0, -1):
+                    val = table.get(s[i:i + length])
+                    if val is not None:
+                        matched_len = length
+                        matched_val = val
+                        break
+                if matched_len == 1:
+                    if isinstance(matched_val, int):
+                        out.append((ch, _jp_id_to_ipa(matched_val)))
+                    else:
+                        out.append((ch, ".".join(_jp_id_to_ipa(x) for x in matched_val)))
+                    i += 1
+                    continue
+                if matched_len > 1:
+                    for offset in range(matched_len):
+                        out.append((s[i + offset], _jp_id_to_ipa(matched_val[offset])))
+                    i += matched_len
+                    continue
+            out.append((ch, None))
+            i += 1
+        return out
+
+
 class Frontend:
     """Load dictionaries once; expose stateless per-utterance language evidence."""
 
@@ -3532,146 +3688,175 @@ class Frontend:
         from langid.langid import LanguageIdentifier, model
         from plugins.asr import _import_without_forking, _point_phonemizer_at_espeak
 
-        # phonemizer imports dlinfo, whose import forks ldconfig; from a large
-        # threaded process that fork can wedge (plugins/asr.py). Same guard.
-        _point_phonemizer_at_espeak()
-        with _import_without_forking():
-            from phonemizer.backend import EspeakBackend
-            from phonemizer.backend.espeak.wrapper import EspeakWrapper
-            from misaki.cutlet import Cutlet
-            from misaki.en import G2P as EnglishG2P, subtokenize
-            from misaki import espeak
-            from misaki.tone_sandhi import ToneSandhi
-        # Importing misaki.espeak points phonemizer's class-wide EspeakWrapper at
-        # the libespeak-ng bundled in espeakng-loader. Left that way, asr_kws in
-        # the same process would phonemize with a different espeak than its
-        # thresholds were tuned on. Point it back at the system library before
-        # anything is instantiated, so the process only ever loads one espeak.
-        if os.environ.get("PHONEMIZER_ESPEAK_LIBRARY"):
-            EspeakWrapper.set_library(os.environ["PHONEMIZER_ESPEAK_LIBRARY"])
-            EspeakWrapper.set_data_path(None)
+        # Block optional PyTorch import inside spacy/thinc (`thinc.compat` checks
+        # `import torch` and falls back cleanly to NumPy). On JetPack 5 (8 GB
+        # Orin), loading PyTorch + its CUDA libs just for spaCy English POS
+        # tagging wastes ~2.0-2.5 GB of physical RAM per container and triggers
+        # OOM (exit 137) under multi-instance deployment. Restored in `finally:`
+        # so callers that legitimately import torch later are unaffected.
+        _torch_blocked = "torch" not in sys.modules
+        if _torch_blocked:
+            sys.modules["torch"] = None
+        try:
+            # phonemizer imports dlinfo, whose import forks ldconfig; from a large
+            # threaded process that fork can wedge (plugins/asr.py). Same guard.
+            _point_phonemizer_at_espeak()
+            with _import_without_forking():
+                from phonemizer.backend.espeak.wrapper import EspeakWrapper
+                from misaki.en import G2P as EnglishG2P, subtokenize
+                from misaki import espeak
+                from misaki.tone_sandhi import ToneSandhi
+                Cutlet = None
+                if "ja" in self._languages:
+                    from misaki.cutlet import Cutlet
+                EspeakBackend = None
+                if any(lang in self._languages for lang in ("ru", "de", "fr", "es")):
+                    from phonemizer.backend import EspeakBackend
+            # Importing misaki.espeak points phonemizer's class-wide EspeakWrapper at
+            # the libespeak-ng bundled in espeakng-loader. Left that way, asr_kws in
+            # the same process would phonemize with a different espeak than its
+            # thresholds were tuned on. Point it back at the system library before
+            # anything is instantiated, so the process only ever loads one espeak.
+            if os.environ.get("PHONEMIZER_ESPEAK_LIBRARY"):
+                EspeakWrapper.set_library(os.environ["PHONEMIZER_ESPEAK_LIBRARY"])
+                EspeakWrapper.set_data_path(None)
 
-        class EnglishWithHints(EnglishG2P):
-            def tokenize(self, text, tokens, features):
-                return _hint_tokens(super().tokenize, subtokenize, text, tokens, features)
+            class EnglishWithHints(EnglishG2P):
+                def tokenize(self, text, tokens, features):
+                    return _hint_tokens(super().tokenize, subtokenize, text, tokens, features)
 
-        if importlib.util.find_spec("en_core_web_sm") is None:
-            raise RuntimeError("Kokoro TRT requires the pinned offline en_core_web_sm model")
-        self._lock = threading.RLock()
-        self._vocab = vocab
-        self._identifier = LanguageIdentifier.from_modelstring(model, norm_probs=False)
-        # langid does not define ISO 639-3 'yue'; Han script routing handles zh vs yue before langid.
-        langid_langs = [lang for lang in self._languages if lang != "yue"]
-        if langid_langs:
-            self._identifier.set_languages(langid_langs)
-        self._lexicon_path = Path(lexicon) if lexicon else model_dir / "frontend_lexicon.json"
-        lexicon = json.loads(self._lexicon_path.read_text(encoding="utf-8"))
-        cfg = lexicon["normalization"]
-        self._chinese_readings = lexicon.get("chinese_readings", {})
-        self._chinese_reading_lengths = sorted({len(phrase) for phrase in self._chinese_readings}, reverse=True)
-        # First-character length index: skips non-matching Chinese words in O(1) instead of checking every length!
-        _cr_by_first: dict[str, set[int]] = {}
-        for _ph in self._chinese_readings:
-            if _ph:
-                _cr_by_first.setdefault(_ph[0], set()).add(len(_ph))
-        self._cr_lengths_by_first = {ch: tuple(sorted(lens, reverse=True)) for ch, lens in _cr_by_first.items()}
-        self._cantonese_s2hk = None
-        self._cantonese_g2p = None
-        if "yue" in self._languages:
-            s2hk_table = extra / "s2hk_cantonese.json"
-            if (extra / "s2hk_pure.py").is_file() and s2hk_table.is_file():
-                from s2hk_pure import PureS2HK
-                self._cantonese_s2hk = PureS2HK(s2hk_table)
-            else:
-                from opencc import OpenCC
-                self._cantonese_s2hk = OpenCC("s2hk")
-            import ToJyutping
-            yue_readings = lexicon.get("cantonese_readings", {})
-            self._cantonese_g2p = ToJyutping.customize(yue_readings) if yue_readings else ToJyutping
-        # V4-ported jieba phrase registration: keep critical disambiguation phrases intact (e.g. 请调高, 请重发, 单一长会话, 慢慢地, 薄老师).
-        for phrase in lexicon.get("jieba_phrases", ()):
-            min_freq = 5000 if len(phrase) >= 3 else 500
-            jieba.add_word(phrase, freq=max(min_freq, jieba.dt.FREQ.get(phrase, 0)))
-        self._unstressed_linkers = {language: frozenset(words)
-                                   for language, words in lexicon.get("unstressed_linkers", {}).items()}
-        self._mandatory_liaisons = lexicon.get("mandatory_liaisons", {})
-        self._literal_digits = cfg["digits"]["en"]
-        symbols = {"_": "underscore", ".": "dot", "-": "dash", "/": "slash",
-                   "\\": "backslash", ":": "colon", "+": "plus"}
-        self._literal_symbol_words = {
-            symbol: {lang: cfg["operator_words"].get(lang, cfg["operator_words"]["zh"])[key] for lang in LANGUAGES}
-            for symbol, key in symbols.items()}
-        self._literal_symbol_words["@"] = {
-            "zh": "at", "yue": "at", "en": "at", "ja": "アットマーク", "ru": "собака",
-            "de": "ät", "fr": "arobase", "es": "arroba", "th": "แอท"}
-        for symbol, words in cfg.get("literal_symbol_words", {}).items():
-            self._literal_symbol_words.setdefault(symbol, {}).update(words)
-        configure_lexicon(self._lexicon_path)
-        self._english = EnglishWithHints(british=False, fallback=espeak.EspeakFallback(british=False))
-        self._english.lexicon.golds.update(lexicon.get("english_overrides", {}))
-        for word, overrides in lexicon.get("pos_overrides", {}).items():
-            self._english.lexicon.golds[word].update(overrides)
-        self._read_present = self._english.lexicon.golds["read"]["DEFAULT"]
-        self._lead_metal = self._english.lexicon.golds["led"]
-        self._sandhi = ToneSandhi()
-        self._japanese = Cutlet() if "ja" in self._languages else None
-        espeak_languages = [lang for lang in ("ru", "de", "fr", "es") if lang in self._languages]
-        if espeak_languages:
-            available = EspeakBackend.supported_languages()
-            french = next(code for code in ("fr-fr", "fr") if code in available)
-        self._espeak = {lang: espeak.EspeakG2P(language=french if lang == "fr" else lang)
-                        for lang in espeak_languages}
-        self._thai = None
-        if "th" in self._languages:
-            from fastthaig2p import G2P as ThaiG2P
-            from pythainlp.tokenize import Tokenizer
-
-            self._thai = ThaiG2P()
-            overrides = lexicon.get("thai_ipa_overrides", {})
-            self._thai._ipa.update(overrides)
-            self._thai._tokenizer._dict = self._thai._tokenizer.vocab | set(overrides)
-            self._thai._tokenizer._engine = Tokenizer(
-                custom_dict=self._thai._tokenizer.vocab, engine="newmm")
-        entries = [entry for entry in lexicon["entries"] if entry["enabled"]]
-        term_specs, self._entries, self._native_entries = [], {}, {}
-        self._entry_languages = {}
-        self._filename_languages = {}
-        self._opening_clause_terms = set()
-        self._en_word_cache = {}
-        group_stress_langs = lexicon.get("initialism_group_stress", ())
-        for index, entry in enumerate(entries):
-            default = self._dictionary_phonemes(entry)
-            # Only for the languages loaded and not already precomputed in native_phonemes:
-            # avoids hundreds of espeak calls at startup when native_phonemes are precomputed!
-            pre_native = entry.get("native_phonemes", {})
-            native = {language: self._native(reading, language)
-                      for language, reading in entry.get("native_readings", {}).items()
-                      if language in self._languages and language not in pre_native}
-            if group_stress_langs:
-                if entry.get("phonemes") or not re.search(r"(?:^|\s)[A-Z](?:\s|$)", entry.get("spoken_english", "")):
-                    grouped = default
+            if importlib.util.find_spec("en_core_web_sm") is None:
+                raise RuntimeError("Kokoro TRT requires the pinned offline en_core_web_sm model")
+            self._lock = threading.RLock()
+            self._vocab = vocab
+            self._identifier = LanguageIdentifier.from_modelstring(model, norm_probs=False)
+            # langid does not define ISO 639-3 'yue'; Han script routing handles zh vs yue before langid.
+            langid_langs = [lang for lang in self._languages if lang != "yue"]
+            if langid_langs:
+                self._identifier.set_languages(langid_langs)
+            self._lexicon_path = Path(lexicon) if lexicon else model_dir / "frontend_lexicon.json"
+            lexicon = json.loads(self._lexicon_path.read_text(encoding="utf-8"))
+            cfg = lexicon["normalization"]
+            self._chinese_readings = lexicon.get("chinese_readings", {})
+            self._chinese_reading_lengths = sorted({len(phrase) for phrase in self._chinese_readings}, reverse=True)
+            # First-character length index: skips non-matching Chinese words in O(1) instead of checking every length!
+            _cr_by_first: dict[str, set[int]] = {}
+            for _ph in self._chinese_readings:
+                if _ph:
+                    _cr_by_first.setdefault(_ph[0], set()).add(len(_ph))
+            self._cr_lengths_by_first = {ch: tuple(sorted(lens, reverse=True)) for ch, lens in _cr_by_first.items()}
+            self._cantonese_s2hk = None
+            self._cantonese_g2p = None
+            if "yue" in self._languages:
+                s2hk_table = extra / "s2hk_cantonese.json"
+                if (extra / "s2hk_pure.py").is_file() and s2hk_table.is_file():
+                    from s2hk_pure import PureS2HK
+                    self._cantonese_s2hk = PureS2HK(s2hk_table)
                 else:
-                    grouped = self._dictionary_phonemes(entry, group_stress=True)
-                native = {**dict.fromkeys(group_stress_langs, grouped), **native}
-            native.update(pre_native)
-            for form in [entry["term"], *entry["aliases"]]:
-                name = f"w{index}_{len(term_specs)}"
-                term_specs.append((form, name, bool(entry["case_sensitive"])))
-                self._entries[name] = default
-                self._native_entries[name] = native
-                self._entry_languages[name] = tuple(entry.get("languages", ()))
-                self._filename_languages[name] = tuple(entry.get("filename_languages", ()))
-                if entry.get("split_opening_clause", True):
-                    self._opening_clause_terms.add(name)
-        word_characters = _LATIN_LETTERS + r"0-9_\u0300-\u036f\u2080-\u2089"
-        self._terms = _TermMatcher(term_specs, word_characters)
-        # Load lazy corpora before the first queued utterance, without running a
-        # neural model or downloading resources during requests.
-        for language, text in zip(LANGUAGES, (
-                "你好", "Hello", "你好，唔该", "こんにちは", "Здравствуйте", "Guten Tag",
-                "Bonjour", "Buenos días", "สวัสดี")):
-            if language in self._languages:
-                self.convert(text, language)
+                    from opencc import OpenCC
+                    self._cantonese_s2hk = OpenCC("s2hk")
+                yue_readings = lexicon.get("cantonese_readings", {})
+                trie_path = extra / "ToJyutping" / "trie.txt"
+                if trie_path.is_file():
+                    self._cantonese_g2p = _LeanJyutping(trie_path, yue_readings)
+                else:
+                    import ToJyutping
+                    self._cantonese_g2p = ToJyutping.customize(yue_readings) if yue_readings else ToJyutping
+            # V4-ported jieba phrase registration: keep critical disambiguation phrases intact (e.g. 请调高, 请重发, 单一长会话, 慢慢地, 薄老师).
+            for phrase in lexicon.get("jieba_phrases", ()):
+                min_freq = 5000 if len(phrase) >= 3 else 500
+                jieba.add_word(phrase, freq=max(min_freq, jieba.dt.FREQ.get(phrase, 0)))
+            self._unstressed_linkers = {language: frozenset(words)
+                                       for language, words in lexicon.get("unstressed_linkers", {}).items()}
+            self._mandatory_liaisons = lexicon.get("mandatory_liaisons", {})
+            self._literal_digits = cfg["digits"]["en"]
+            symbols = {"_": "underscore", ".": "dot", "-": "dash", "/": "slash",
+                       "\\": "backslash", ":": "colon", "+": "plus"}
+            self._literal_symbol_words = {
+                symbol: {lang: cfg["operator_words"].get(lang, cfg["operator_words"]["zh"])[key] for lang in LANGUAGES}
+                for symbol, key in symbols.items()}
+            self._literal_symbol_words["@"] = {
+                "zh": "at", "yue": "at", "en": "at", "ja": "アットマーク", "ru": "собака",
+                "de": "ät", "fr": "arobase", "es": "arroba", "th": "แอท"}
+            for symbol, words in cfg.get("literal_symbol_words", {}).items():
+                self._literal_symbol_words.setdefault(symbol, {}).update(words)
+            configure_lexicon(self._lexicon_path)
+            self._english = EnglishWithHints(british=False, fallback=espeak.EspeakFallback(british=False))
+            self._english.lexicon.golds.update(lexicon.get("english_overrides", {}))
+            for word, overrides in lexicon.get("pos_overrides", {}).items():
+                self._english.lexicon.golds[word].update(overrides)
+            self._read_present = self._english.lexicon.golds["read"]["DEFAULT"]
+            self._lead_metal = self._english.lexicon.golds["led"]
+            self._sandhi = ToneSandhi()
+            self._japanese = Cutlet() if Cutlet is not None else None
+            espeak_languages = [lang for lang in ("ru", "de", "fr", "es") if lang in self._languages]
+            if espeak_languages:
+                available = EspeakBackend.supported_languages()
+                french = next(code for code in ("fr-fr", "fr") if code in available)
+            self._espeak = {lang: espeak.EspeakG2P(language=french if lang == "fr" else lang)
+                            for lang in espeak_languages}
+            self._thai = None
+            if "th" in self._languages:
+                from fastthaig2p import G2P as ThaiG2P
+                from pythainlp.tokenize import Tokenizer
+
+                self._thai = ThaiG2P()
+                overrides = lexicon.get("thai_ipa_overrides", {})
+                self._thai._ipa.update(overrides)
+                self._thai._tokenizer._dict = self._thai._tokenizer.vocab | set(overrides)
+                self._thai._tokenizer._engine = Tokenizer(
+                    custom_dict=self._thai._tokenizer.vocab, engine="newmm")
+            entries = [entry for entry in lexicon["entries"] if entry["enabled"]]
+            term_specs, self._entries, self._native_entries = [], {}, {}
+            self._entry_languages = {}
+            self._filename_languages = {}
+            self._opening_clause_terms = set()
+            self._en_word_cache = {}
+            group_stress_langs = lexicon.get("initialism_group_stress", ())
+            for index, entry in enumerate(entries):
+                default = self._dictionary_phonemes(entry)
+                # Only for the languages loaded and not already precomputed in native_phonemes:
+                # avoids hundreds of espeak calls at startup when native_phonemes are precomputed!
+                pre_native = entry.get("native_phonemes", {})
+                native = {language: self._native(reading, language)
+                          for language, reading in entry.get("native_readings", {}).items()
+                          if language in self._languages and language not in pre_native}
+                if group_stress_langs:
+                    if entry.get("phonemes") or not re.search(r"(?:^|\s)[A-Z](?:\s|$)", entry.get("spoken_english", "")):
+                        grouped = default
+                    else:
+                        grouped = self._dictionary_phonemes(entry, group_stress=True)
+                    native = {**dict.fromkeys(group_stress_langs, grouped), **native}
+                native.update({lang: ph for lang, ph in pre_native.items() if lang in self._languages})
+                for form in [entry["term"], *entry["aliases"]]:
+                    name = f"w{index}_{len(term_specs)}"
+                    term_specs.append((form, name, bool(entry["case_sensitive"])))
+                    self._entries[name] = default
+                    self._native_entries[name] = native
+                    self._entry_languages[name] = tuple(entry.get("languages", ()))
+                    self._filename_languages[name] = tuple(entry.get("filename_languages", ()))
+                    if entry.get("split_opening_clause", True):
+                        self._opening_clause_terms.add(name)
+            del lexicon, cfg, entries
+            word_characters = _LATIN_LETTERS + r"0-9_\u0300-\u036f\u2080-\u2089"
+            self._terms = _TermMatcher(term_specs, word_characters)
+            # Load lazy corpora before the first queued utterance, without running a
+            # neural model or downloading resources during requests.
+            for language, text in zip(LANGUAGES, (
+                    "你好", "Hello", "你好，唔该", "こんにちは", "Здравствуйте", "Guten Tag",
+                    "Bonjour", "Buenos días", "สวัสดี")):
+                if language in self._languages:
+                    self.convert(text, language)
+        finally:
+            if _torch_blocked and sys.modules.get("torch") is None:
+                sys.modules.pop("torch", None)
+            gc.collect()
+            try:
+                _trim = ctypes.CDLL("libc.so.6").malloc_trim
+                _trim.argtypes = [ctypes.c_size_t]
+                _trim(0)
+            except Exception:
+                pass
 
     def detect_language(self, text):
         return self.language_evidence(text) or "en"
