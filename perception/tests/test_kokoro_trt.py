@@ -576,3 +576,72 @@ def test_dictionary_pattern_matches_like_a_plain_alternation():
                 == [(m.span(), m.lastgroup) for m in plain.finditer(text)]), text
     assert grouped.search("MODELHUB").lastgroup == "w0"     # case-insensitive, longest first
     assert grouped.search("Model").lastgroup == "w1"
+
+
+def test_phoneme_chunks_splits_long_unpunctuated_cantonese_at_tone_boundaries():
+    """Unspaced Cantonese clauses >220 IPA symbols must split cleanly at tone boundaries."""
+    from plugins.kokoro_trt_frontend import phoneme_chunks
+
+    long_yue = ("kɐm¹jɐt̚⁶ŋɔː⁵tei⁶hɐi²kwɔːŋ²ʦɐu¹ʦiːn²tʰɛːŋ¹" * 8)
+    chunks = phoneme_chunks(long_yue, limit=220)
+    assert len(chunks) >= 2
+    assert all(len(c) <= 220 for c in chunks)
+    assert "".join(chunks) == long_yue
+
+
+def test_cantonese_han_routing_guards_mandarin_false_positives():
+    """Mandarin sentences with 呢只需要 / 决定系数 must stay zh; genuine Cantonese routes yue."""
+    from plugins.kokoro_trt_frontend import _detect_han_language
+
+    assert _detect_han_language("平时上网呢只需要一台路由器就够了。") == "zh"
+    assert _detect_han_language("回归模型的决定系数达到零点九八。") == "zh"
+    assert _detect_han_language("请问你系想上午定系下午嚟？梗系上午好啲啦！") == "yue"
+    assert _detect_han_language("今日我哋喺广州展厅睇吓最新嘅具身机器人。") == "yue"
+
+
+def test_english_named_date_percent_range_and_parenthesized_inequality(monkeypatch):
+    """Trailing-period abbreviated dates, % ranges, and (p < 0.01) normalize cleanly in en."""
+    pytest.importorskip("num2words")
+    from plugins import kokoro_trt_frontend as fe
+
+    cfg = {
+        "months": {"en": ["January", "February", "March", "April", "May", "June",
+                          "July", "August", "September", "October", "November", "December"]},
+        "digits": {"en": ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]},
+        "operator_words": {"en": {"less": "less than", "greater": "greater than", "le": "less than or equal to",
+                                  "ge": "greater than or equal to", "equals": "equals", "ne": "not equal to",
+                                  "approx": "approximately equal to", "plus": "plus", "minus": "minus",
+                                  "times": "times", "divide": "divided by", "pm": "plus or minus",
+                                  "negative": "negative", "positive": "positive", "dot": "dot",
+                                  "dash": "hyphen", "slash": "slash", "point": "point",
+                                  "left": "left parenthesis", "right": "right parenthesis"}},
+        "units": {"%": {"en": ["percent"]}},
+        "unit_symbol_aliases": {},
+        "quantity_templates": {},
+        "contextual_units": {},
+        "identifier_prefixes": {"en": []},
+        "numeric_identifier_prefixes": {"en": []},
+        "native_abbreviations": {},
+        "technical_code_prefixes": {},
+        "integer_count_nouns": {},
+        "duration_cues": {"en": []},
+        "ambiguous_clock_cues": {"en": []},
+        "math_cues": {"en": []},
+        "constant_words": {"en": {}},
+        "math_function_words": {"en": {}},
+        "letters": {"en": {}},
+        "literal_symbol_words": {},
+        "version_prefix_words": {},
+    }
+    monkeypatch.setattr(fe, "_config", lambda: cfg)
+    fe._unit_pattern.cache_clear()
+    try:
+        spk_d, _ = fe.normalize_notation("Milestones on Jan 1 and Dec 25.", "en")
+        assert "January first" in spk_d and "December twenty-fifth." in spk_d
+        spk_p, _ = fe.normalize_notation("Latency dropped by 15.5%–22.3% (p < 0.01).", "en")
+        assert "fifteen point five percent to twenty-two point three percent" in spk_p
+        assert "less than" in spk_p
+        spk_n, _ = fe.normalize_notation("Ranked #1, call +1 (800) 555-0199.", "en")
+        assert "number one" in spk_n and "plus one, eight zero zero, five five five, zero one nine nine" in spk_n
+    finally:
+        fe._unit_pattern.cache_clear()

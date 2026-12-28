@@ -1545,6 +1545,7 @@ class _TTSNode(Node):
         self._complete_discarded_actions()
         if self._worker_thread and self._worker_thread.is_alive():
             self._worker_thread.join(timeout=3)
+        self._sub_matched_at = None
         self.state = "idle"
         return {"state": "idle"}
 
@@ -1762,8 +1763,11 @@ class _TTSNode(Node):
                         now = _time.monotonic()
                         if now < target:
                             _time.sleep(target - now)
-                    # No rebase when behind: publishing immediately is the
-                    # catch-up, since the schedule is already ahead of realtime.
+                        elif frame_interval < FRAME_INTERVAL_S:
+                            # Fast benchmark pacing: rebase after a synthesis stall so a
+                            # whole TRT chunk (50+ frames) cannot burst into BEST_EFFORT
+                            # UDP within <1ms and overflow the subscriber's socket buffer.
+                            t0 = now - frames_sent * frame_interval
                     publish(frame)
 
                 def flush_prebuf() -> None:

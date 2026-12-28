@@ -1246,17 +1246,20 @@ def ensure_kokoro_trt_model(engine: str, model_dir: str, progress_cb=None,
 # The file name carries the version, on COS and on disk alike, so a bump is a new
 # file beside the old one rather than an in-place replace under a running reader.
 #
-# lanxijiang/ttsv7Cantonese @f0e6e7ce: upstream v18-20261215 merged with
-# Cantonese (yue) normalization mappings and 262 curated cantonese_readings;
-# anonymously downloaded back and SHA256-verified.
+# lanxijiang/ttsv7Cantonese @2fad261c: unified v20-yue lexicon (4,240 entries,
+# 5,464 chinese_readings, 1,856 jieba_phrases, 617 cantonese_readings, 413 units;
+# 0 OOV against 122-vocab, all 25 zh-only entries unlocked for yue, full yue
+# native_phonemes coverage, 113 Mandarin double-3rd-tone sandhi fixes, and
+# audited 4Paradigm/ZH/EN/YUE polyphone fixes); anonymously downloaded back and
+# SHA256-verified.
 KOKORO_TRT_LEXICON_BASE = (
     "https://modelscope.cn/models/lanxijiang/ttsv7Cantonese/resolve/"
-    "f0e6e7cec7bd8acdd5d71bf582dcf4291fa6c298"
+    "2fad261cc0406fe55a2400afc1767a385eb347c1"
 )
 KOKORO_TRT_LEXICON = {
-    "frontend_lexicon-v19-yue-20261228.json": {
-        "size": 1567499,
-        "sha256": "924e1b130992d2f1a3a6c550ac6074e111c19f1d3d534486113c6dd9a6454ad6",
+    "frontend_lexicon-v20-yue-20261228.json": {
+        "size": 1633419,
+        "sha256": "bbea0349aa04ae612bf99b7dbc80eec453a26a63fa334ff182d4e0ba63bc7b8e",
     },
 }
 

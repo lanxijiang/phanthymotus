@@ -51,28 +51,36 @@ _YUE_PUNCT_TO_KOKORO = str.maketrans({
 #   - 19,206 / 20,000 (96.03%, ~99%+ on Cantonese-scripted utterances) Cantonese recall.
 # Single combined non-overlapping Tier-1 regex prevents double-counting glyphs inside idioms.
 _YUE_TIER1_RE = re.compile(
-    r"唔该|唔好|唔系|唔会|唔知|唔使|唔洗|唔得|唔怕|唔怪|有冇|系咪|系咩|系呀|系啦|搞掂|返屋企|倾偈|倾计|"
+    r"唔该|唔好|唔系|唔会|唔知|唔使|唔洗|唔得|唔怕|唔怪|唔再|有冇|系咪|系咩|系呀|系啦|搞掂|返屋企|倾偈|倾计|"
     r"顶唔顺|间唔中|乜嘢|做乜|讲咩|咩事|有咩|多谢晒|辛苦晒|拜托晒|多谢哂|辛苦哂|拜托哂|"
-    r"而家|依家|一啖|佢地|我地|你地|俾我|俾你|俾佢|俾钱|话俾|返嚟|过嚟|出嚟|入嚟|"
+    r"而家|依家|一啖|佢地|我地|你地|俾(?!使|益|众|昼)|话俾|返嚟|过嚟|出嚟|入嚟|今次|"
     r"试吓|睇吓|等吓|查吓|讲吓|听吓|问吓|行吓|食吓|饮吓|买吓|帮吓|谂吓|"
-    r"仲系|仲未|仲有啲|呢[个度边啲条次份张部款批句只位]|嗰[个度边啲条次份张部款批句只位]|"
+    r"仲系|仲未|仲有啲|仲想|仲要|仲会|仲可以|仲话|仲好|仲差|"
+    r"(?<!决|确|设|稳|固|指|规|判|标|鉴|测|认|核|审|限|约|特)定系(?!数|统|列)|梗系|即系|咪系|咪就系|咪住|"
+    r"朝早|晏昼|部机|部设备|呢阵时|嗰阵时|呢一边|嗰一边|先至|试多次|试过晒|校到|连住|"
+    r"最中意|最钟意|唔中意|唔钟意|食早餐|食午餐|食晚餐|食宵夜|食嘢|"
+    r"(?<![毛花绒粗])呢(?:[个度边啲条次份张部款批句位](?!纹)|只(?!需|有|能|要|是|会|可|剩|好|得|管|顾|限))|嗰[个度边啲条次份张部款批句只位]|"
     r"点解会|点解要|点解唔|点解佢|点解你|点解我|点样先|点样做|点样去|点算好|"
-    r"阵间先|阵间见|阵间再|听日见|听日去|寻日去|琴日去|边度有|边度去|边个系|边个嚟|"
-    r"几多钱|几多个|几时去|几时返|几时嚟|几耐先|真系好|好犀利|好抵食|好抵买|好靓仔|好靓女|好中意|好钟意|"
+    r"阵间先|阵间见|阵间再|听日见|听日去|寻日去|琴日去|边度有得|边度去|边个系|边个嚟|"
+    r"几多钱|几多个|几多日|几多岁|几多次|几多点|几多度|几多蚊|几时去|几时返|几时嚟|几耐先|真系好|好犀利|好抵食|好抵买|好中意|好钟意|"
     r"同埋佢|同埋你|同埋我|跟住落|跟住去|跟住就|冇所谓|冇问题|冇办法|冇错|冇事|冇用|冇钱|冇人|冇时间|"
     r"[知识去好得啱买食饮睇听讲走做帮信惊]唔[知识去好得啱买食饮睇听讲走做帮信惊]|可唔可以|记唔记得|觉唔觉得|"
     r"又系|都系你|就系你|就系咁|都系咁|食得啦|玩得啦|行得啦|做得啦|"
-    r"[嘅咗喺佢哋唔冇啲嚟㗎喎咁噉睇攞搵啱𠮶𩠌嘢畀啩啫噃嘥喐瞓諗嬲攰嗰嗱]"
+    r"唔(?![，,。！？!…\s了唔地呀啊哦呢]|$)|啫(?!喱)|"
+    r"[嘅咗喺佢哋冇啲嚟㗎喎咁噉睇攞搵啱𠮶𩠌嘢畀啩噃嘥喐瞓諗嬲攰嗰嗱]"
 )
 _YUE_SOFT_COLLOQ = re.compile(
     r"(?<![重痛难盲观节焦热试考要疑])点解(?!决|读|释|析|说|散|构|剖|谜)|"
-    r"(?<![浮节重顶定基清盘起终中高低])点算(?!力|法|术|子|器|量)|"
     r"(?<![试重热盲采抽节考焦])点样(?!本|例|品|式|板|态)|"
-    r"(?<!矩)阵间|"
-    r"边度|边个|几耐|几靓|几好|听日|寻日|琴日|屋企|抵食|抵买|靓仔|靓女|得闲|叹茶|食野|"
-    r"好耐|好大个|好细个|几个钟(?!头)|噶啦|噶嘛|噶喎|噶啫|同埋|跟住|或者系|原来系|应该系|一定系|都系|就系|仲有"
+    r"(?<=[A-Za-z])[ \t]?吓|"
+    r"边度有|几耐|几靓|几好|听日|寻日|琴日|屋企|抵食|抵买|得闲|叹茶|食野|"
+    r"几个钟(?!头)|噶啦|噶嘛|噶喎|噶啫|同埋|跟住|仲有|好似"
 )
 _YUE_SOFT_SHARED = re.compile(
+    r"(?<![浮节重顶定基清盘起终中高低小数])点算(?!力|法|术|子|器|量)|"
+    r"(?<![矩方点])阵间|"
+    r"边度|边个|靓仔|靓女|好靓仔|好靓女|好耐|好大个|好细个|"
+    r"或者系|原来系|应该系|一定系|都系|就系|"
     r"几多|几时|多谢|饮茶|埋单|行街|冲凉|煲汤|食饭|拍拖|搭的士|搭地铁|"
     r"犀利|好贵|好平|好食|好饮|帮衬|放工|影相|成日|入面"
 )
@@ -106,7 +114,7 @@ def _detect_han_language(text: str) -> str:
         return "yue"
     return "zh"
 _YUE_LIANG_RE = re.compile(
-    r"(?<![零一二三四五六七八九十百千万亿第月])二(?="
+    r"(?<![零一二三四五六七八九十百千万亿第月])二[ \t]*(?="
     r"个|個|只|隻|条|條|间|間|次|年|小时|小時|分钟|分鐘|秒|蚊|块|塊|元|港元|美元|欧元|英镑|日元|新台币|澳元|加元|新加坡元|"
     r"万|萬|千|亿|億|位|份|张|張|部|款|批|句|场|場|排|层|層|套|台|架|辆|輛|瓶|杯|碗|盒|包|箱|件|双|雙|对|對|"
     r"本|页|頁|行|段|遍|趟|步|米|公里|千米|厘米|毫米|微米|纳米|克|千克|公斤|毫克|斤|吨|升|毫升|度|倍|成|下|岁|歲|天|"
@@ -114,11 +122,11 @@ _YUE_LIANG_RE = re.compile(
     r"分(?![之子数母數])|(?<!月)日(?!期|历|程|子|常))"
 )
 _DUP_CURRENCY_RE = re.compile(
-    r"(?:港币|港元)[ \t]*([正负零一二三四五六七八九十百千万亿点两]+港元)|"
-    r"美元[ \t]*([正负零一二三四五六七八九十百千万亿点两]+美元)|"
-    r"欧元[ \t]*([正负零一二三四五六七八九十百千万亿点两]+欧元)|"
-    r"英镑[ \t]*([正负零一二三四五六七八九十百千万亿点两]+英镑)|"
-    r"日元[ \t]*([正负零一二三四五六七八九十百千万亿点两]+日元)"
+    r"(?:港币|港元)[ \t]*([正负零一二三四五六七八九十百千万亿点两到]+港元)|"
+    r"美元[ \t]*([正负零一二三四五六七八九十百千万亿点两到]+美元)|"
+    r"欧元[ \t]*([正负零一二三四五六七八九十百千万亿点两到]+欧元)|"
+    r"英镑[ \t]*([正负零一二三四五六七八九十百千万亿点两到]+英镑)|"
+    r"日元[ \t]*([正负零一二三四五六七八九十百千万亿点两到]+日元)"
 )
 
 
@@ -279,7 +287,7 @@ _IDENTIFIER_CUES = {
     "es": r"código de verificación(?: ficticio)?|número de pedido",
     "th": r"รหัสยืนยัน(?:สมมติ)?(?:ของคุณ)?|หมายเลขคำสั่งซื้อ",
 }
-_ORDER_CUES = {"zh": r"订单", "fr": r"commande", "es": r"pedido", "de": r"Bestellung"}
+_ORDER_CUES = {"zh": r"订单", "en": r"order(?:\s*(?:number|no\.?|id))?", "fr": r"commande", "es": r"pedido", "de": r"Bestellung"}
 _LEADING_ZERO_CODE_CUES = {"fr": r"code", "es": r"código", "de": r"Code"}
 _ALPHANUMERIC_CODE_CUES = {
     "zh": r"编号|代号|编码|验证码|型号", "en": r"code|identifier|model(?: number)?",
@@ -656,12 +664,15 @@ def _zh_date_range(first, last, cfg):
 
 def _clock(raw, duration, language, cfg):
     values = list(map(int, raw.split(":")))
-    if any(v > 59 for v in values[1:]) or (not duration and values[0] > 23):
+    valid_24 = (not duration and values[0] == 24 and values[1] == 0 and (len(values) == 2 or values[2] == 0))
+    if any(v > 59 for v in values[1:]) or (not duration and values[0] > 23 and not valid_24):
         raise ValueError("invalid clock/duration fields")
     if duration:
         units = ["minute", "second"] if len(values) == 2 else ["hour", "minute", "second"]
         qty_lang = "zh" if language == "yue" else language
         out = _join([_quantity(str(v), u, qty_lang, cfg) for v, u in zip(values, units) if v or not any(values)], qty_lang)
+        if language in {"zh", "yue"}:
+            out = re.sub(r"(?<![零一二三四五六七八九十百千万亿])二(?=小时|分钟|分|秒)", "两", out)
         return _apply_yue_liang(out) if language == "yue" else out
     hour, minute = values[:2]
     if language == "en":
@@ -675,7 +686,7 @@ def _clock(raw, duration, language, cfg):
             result = "两点" if hour == 2 else _integer(hour, "zh") + "点"
             result += ("零" if 0 < minute < 10 else "") + _integer(minute, "zh") + "分" if minute or len(values) == 3 else "正"
         else:
-            result = _integer(hour, language) + "点"
+            result = "两点" if hour == 2 else _integer(hour, language) + "点"
             result += ("零" if 0 < minute < 10 else "") + _integer(minute, language) + "分" if minute or len(values) == 3 else "整"
     elif language == "de":
         result = ("ein" if hour == 1 else _integer(hour, language)) + " Uhr" + (" " + _integer(minute, language) if minute else "")
@@ -879,7 +890,7 @@ def _speak_math(node, language, cfg):
                 fn in {"f", "g", "h", "p", "q", "σ", "φ", "ψ", "sin", "cos", "tan", "cot", "csc", "sec", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "log", "ln"}
                 or re.fullmatch(r"[fgh](?:''|′′|″|['′])", fn)
             ):
-                if name.isascii() and name.isalpha() and arg.isascii() and arg.isalpha():
+                if name.isascii() and name.isalpha() and arg[:1].isascii() and arg[:1].isalpha():
                     return name + " " + arg
                 if re.fullmatch(r"[fgh](?:''|′′|″|['′])", fn):
                     return name + " " + arg
@@ -991,6 +1002,35 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
     for match in re.finditer(r"(?<![A-Za-z0-9_])C\+\+(?![A-Za-z0-9_+])", text):
         add(match.start(), match.end(), "programming_language", lambda m=match: m.group())
     if language == "en":
+        # English currency ranges ($29-$199/mo, $29-$199/month, €45-€280/mo) BEFORE single _EN_MONEY!
+        _en_cur_names = {"$": "dollars", "€": "euros", "£": "pounds"}
+        _en_per_names = {"mo": "month", "month": "month", "yr": "year", "year": "year", "day": "day", "wk": "week", "week": "week", "hr": "hour", "hour": "hour"}
+        for match in re.finditer(
+            r"(?<![A-Za-z0-9_])(?P<cur>[$€£])(?P<a>" + _EN_GROUPED_NUM + "|" + _NUM + r")[ \t]*[-–—][ \t]*(?P=cur)?(?P<b>" + _EN_GROUPED_NUM + "|" + _NUM + r")(?:[ \t]*/[ \t]*(?P<per>month|mo|year|yr|week|wk|day|hour|hr)\b)?(?![A-Za-z0-9_]|\.\d)",
+            text, re.I,
+        ):
+            def en_cur_range(m=match):
+                out = f"{_number(m['a'], 'en', cfg)} to {_number(m['b'], 'en', cfg)} {_en_cur_names[m['cur']]}"
+                if m["per"]:
+                    out += " per " + _en_per_names[m["per"].lower()]
+                return out
+            add(match.start(), match.end(), "en_currency_range", en_cur_range)
+        # English prefixed foreign currencies (HK$56.80, US$100, ¥500, CN¥99) BEFORE bare _EN_MONEY!
+        _en_pcur = {"HK$": "Hong Kong dollars", "US$": "U S dollars", "AU$": "Australian dollars", "CA$": "Canadian dollars", "SG$": "Singapore dollars", "NT$": "New Taiwan dollars", "¥": "yuan", "￥": "yuan"}
+        _en_pcur_pat = "|".join(re.escape(k) for k in sorted(_en_pcur, key=len, reverse=True))
+        for match in re.finditer(
+            r"(?<![A-Za-z0-9_])(?P<pcur>" + _en_pcur_pat + r")[ \t]*(?P<n>" + _EN_GROUPED_NUM + "|" + _NUM + r")(?![A-Za-z0-9_]|\.\d)",
+            text,
+        ):
+            add(match.start(), match.end(), "en_prefixed_currency",
+                lambda m=match: f"{_number(m['n'].rstrip('0').rstrip('.') if '.' in m['n'] else m['n'], 'en', cfg)} {_en_pcur[m['pcur']]}")
+        # English currency+magnitude ($1.5B, $250M, $45K) BEFORE bare _EN_MONEY!
+        for match in re.finditer(r"(?<![A-Za-z0-9_])(?P<cur>[$€£])(?P<n>\d+(?:\.\d+)?)(?P<mag>[KMBT])(?![A-Za-z0-9_])", text):
+            def en_cur_mag(m=match):
+                m_word = {"K": "thousand", "M": "million", "B": "billion", "T": "trillion"}[m["mag"]]
+                c_word = {"$": "dollars", "€": "euros", "£": "pounds"}[m["cur"]]
+                return f"{_number(m['n'], 'en', cfg)} {m_word} {c_word}"
+            add(match.start(), match.end(), "en_currency_mag", en_cur_mag)
         for match in _EN_MONEY.finditer(text):
             def money(m=match):
                 if m["left"] and m["right"]:
@@ -998,8 +1038,8 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                 sign = m["left"] or m["right"]
                 word = "negative" if sign in {"-", "−"} else "positive"
                 prefix = cfg["operator_words"]["en"][word] + " " if sign else ""
+                amount = Decimal(m["n"].replace(",", ""))
                 if m["c"] == "£":
-                    amount = Decimal(m["n"].replace(",", ""))
                     if amount * 100 != (amount * 100).to_integral_value():
                         return prefix + _number(m["n"], "en", cfg) + " pounds sterling"
                     words = _integer(amount, "en", to="currency", currency="GBP")
@@ -1007,6 +1047,15 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                         words = re.sub(r", zero pence\Z", "", words)
                     elif amount < 1:
                         words = re.sub(r"\Azero pounds sterling, ", "", words)
+                    return prefix + words
+                if m["c"] == "€":
+                    if amount * 100 != (amount * 100).to_integral_value():
+                        return prefix + _number(m["n"], "en", cfg) + " euros"
+                    words = _integer(amount, "en", to="currency", currency="EUR")
+                    if amount == int(amount):
+                        words = re.sub(r", zero cents\Z", "", words)
+                    elif amount < 1:
+                        words = re.sub(r"\Azero euros, ", "", words)
                     return prefix + words
                 return prefix + m["c"] + m["n"]
             add(match.start(), match.end(), "english_currency", money)
@@ -1036,16 +1085,21 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
         _zh_num_or_grouped = r"(?:" + _EN_GROUPED_NUM + "|" + _NUM + r")"
         _zh_per_pat = "|".join(re.escape(k) for k in sorted(_zh_period, key=len, reverse=True))
         # Unified Chinese numeric ranges BEFORE currency/math/ambiguous_fraction_or_identifier:
-        # 1) Currency ranges: ¥50-100, ￥100~200, $10-$20
+        # 1) Currency ranges: ¥50-100, ￥100~200元, ¥50-100万元, $10-$20, $29-$199/月
         for match in re.finditer(
             r"(?<![A-Za-z0-9_¥￥$€£])(?P<cur>[¥￥$€£])[ \t]*(?P<a>" + _zh_num_or_grouped +
-            r")[ \t]*[-–—~～][ \t]*(?P=cur)?[ \t]*(?P<b>" + _zh_num_or_grouped + r")(?:[ \t]*(?P<mag>[万亿]))?(?![A-Za-z0-9_]|\.\d)",
+            r")[ \t]*[-–—~～][ \t]*(?P=cur)?[ \t]*(?P<b>" + _zh_num_or_grouped +
+            r")(?:[ \t]*(?P<mag>[万亿]))?(?:[ \t]*(?P<cunit>元|块|美元|欧元|英镑|港元|日元))?(?:[ \t]*/[ \t]*(?P<per>" + _zh_per_pat + r"))?(?![A-Za-z0-9_]|\.\d)",
             text,
         ):
             def zh_cur_range(m=match):
                 a = _number(m["a"].replace(",", ""), "zh", cfg)
                 b = _number(m["b"].replace(",", ""), "zh", cfg)
-                return a + "到" + b + (m["mag"] or "") + _zh_cur[m["cur"]]
+                unit_s = m["cunit"] or _zh_cur[m["cur"]]
+                out = a + "到" + b + (m["mag"] or "") + unit_s
+                if m["per"]:
+                    out += "每" + _zh_period[m["per"]]
+                return out
             add(match.start(), match.end(), "chinese_currency_range", zh_cur_range)
         # 2) Percentage ranges: 80%-90%, 10%~20%, 3.5%~5.2%
         for match in re.finditer(
@@ -1077,17 +1131,18 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                 ub_s = _zh_range_unit_map[m["ub"]]
                 return _number(m["a"], "zh", cfg) + ua_s + "到" + _number(m["b"], "zh", cfg) + ub_s
             add(match.start(), match.end(), "chinese_unit_range", zh_unit_range)
-        # 4) Plain Chinese measure/money/year ranges: 3-5 天, 100-200元, 2024-2026年, 第3-5章
+        # 4) Plain Chinese measure/money/year ranges: 3-5 天, 100-200元, 1,000-2,000 台, 2024-2026年, 第3-5章
         for match in re.finditer(
-            r"(?<![A-Za-z0-9_.-])(?P<a>\d+(?:\.\d+)?)[ \t]*[-–—~～][ \t]*(?P<b>\d+(?:\.\d+)?)[ \t]*(?P<u>元|万元|亿元|美元|欧元|天|周|月|年|小时|分钟|秒|倍|个|项|名|人|条|次|台|套|件|章|页|行|层|楼|档|级|岁|米|公里|千米)(?![A-Za-z0-9_])",
+            r"(?<![A-Za-z0-9_.-])(?P<a>" + _zh_num_or_grouped + r")[ \t]*[-–—~～][ \t]*(?P<b>" + _zh_num_or_grouped + r")[ \t]*(?P<u>元|万元|亿元|美元|欧元|天|周|月|年|小时|分钟|秒|倍|个|项|名|人|条|次|台|套|件|章|页|行|层|楼|档|级|岁|米|公里|千米)(?![A-Za-z0-9_])",
             text,
         ):
-            if has_explicit_math_context(text, match.start()) or Decimal(match["a"]) >= Decimal(match["b"]):
+            a_clean, b_clean = match["a"].replace(",", ""), match["b"].replace(",", "")
+            if has_explicit_math_context(text, match.start()) or Decimal(a_clean) >= Decimal(b_clean):
                 continue
-            def zh_plain_range(m=match):
-                if m["u"] == "年" and len(m["a"]) == 4 and len(m["b"]) == 4:
-                    return _digits(m["a"], "zh", cfg) + "到" + _digits(m["b"], "zh", cfg) + "年"
-                return _number(m["a"], "zh", cfg) + "到" + _number(m["b"], "zh", cfg) + m["u"]
+            def zh_plain_range(m=match, ac=a_clean, bc=b_clean):
+                if m["u"] == "年" and len(ac) == 4 and len(bc) == 4:
+                    return _digits(ac, "zh", cfg) + "到" + _digits(bc, "zh", cfg) + "年"
+                return _number(ac, "zh", cfg) + "到" + _number(bc, "zh", cfg) + m["u"]
             add(match.start(), match.end(), "chinese_plain_range", zh_plain_range)
         # 4b) Unitless numeric ranges with explicit range cue (e.g. "pH 稳定在 7.2-7.6", "范围 0.5-0.8")
         for match in re.finditer(
@@ -1161,7 +1216,7 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
         _zh_pcur_pat = "|".join(re.escape(k) for k in sorted(_zh_prefixed_cur, key=len, reverse=True))
         for match in re.finditer(
             r"(?<![A-Za-z0-9_])(?P<lsign>[+\-−]?)(?P<pcur>" + _zh_pcur_pat + r")[ \t]*(?P<rsign>[+\-−]?)(?P<n>" + _zh_num_or_grouped +
-            r")(?:[ \t]*(?P<mag>[万亿]))?(?:[ \t]*/[ \t]*(?P<per>" + _zh_per_pat + r"))?(?![A-Za-z0-9_]|\.\d)",
+            r")(?:[ \t]*(?P<mag>[万亿]))?(?:[ \t]*(?P<cunit>元|块|美元|欧元|英镑|港元|新台币|澳元|加元|新加坡元|日元))?(?:[ \t]*/[ \t]*(?P<per>" + _zh_per_pat + r"))?(?![A-Za-z0-9_]|\.\d)",
             text,
         ):
             if match["lsign"] and match["rsign"]:
@@ -1172,7 +1227,8 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                 n_clean = m["n"].replace(",", "")
                 if "." in n_clean:
                     n_clean = n_clean.rstrip("0").rstrip(".")
-                out = prefix + _number(n_clean, "zh", cfg) + (m["mag"] or "") + _zh_prefixed_cur[m["pcur"]]
+                unit_s = m["cunit"] or _zh_prefixed_cur[m["pcur"]]
+                out = prefix + _number(n_clean, "zh", cfg) + (m["mag"] or "") + unit_s
                 if m["per"]:
                     out += "每" + _zh_period[m["per"]]
                 return out
@@ -1184,7 +1240,7 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
         # Chinese official document year brackets (国发〔2025〕18号 -> 二零二五) & ICP/filing numbers (京ICP备2024001234号-1)
         for match in re.finditer(r"〔(?P<yr>(?:19|20)\d{2})〕", text):
             add(match.start(), match.end(), "chinese_doc_year", lambda m=match: _digits(m["yr"], "zh", cfg) + " ")
-        for match in re.finditer(r"(?P<pfx>ICP备|网安备|公网安备)[ \t]*(?P<id>\d{6,16})号(?:-(?P<subid>\d{1,3}))?", text):
+        for match in re.finditer(r"(?P<pfx>ICP备|网安备|公网安备)[ \t]*(?P<id>\d{4,16})号(?:-(?P<subid>\d{1,3}))?", text):
             def zh_icp(m=match):
                 out = m["pfx"] + " " + _digits(m["id"], "zh", cfg) + "号"
                 if m["subid"]:
@@ -1209,8 +1265,9 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
             add(match.start(), match.end(), "chinese_standard_year", lambda m=match: " " + _digits(m["yr"], "zh", cfg))
         # Mechanical engineering specs in zh: diameter Φ25mm, metric bolt M6×20, fillet radius 圆角 R15
         for match in re.finditer(r"[Φφ][ \t]*(?P<n>\d+(?:\.\d+)?)[ \t]*(?P<u>mm|cm|m|μm|in)(?![A-Za-z0-9_/])", text):
+            has_dia = bool(re.search(r"直径[ \t]*$", text[max(0, match.start() - 8):match.start()]))
             add(match.start(), match.end(), "chinese_diameter",
-                lambda m=match: "直径" + _quantity(m["n"], m["u"], "zh", cfg))
+                lambda m=match, hd=has_dia: ("" if hd else "直径") + _quantity(m["n"], m["u"], "zh", cfg))
         for match in re.finditer(r"(?<![A-Za-z0-9_])M(?P<d>\d{1,2})[×x*](?P<l>\d{1,3})(?![A-Za-z0-9_])", text):
             add(match.start(), match.end(), "chinese_metric_bolt",
                 lambda m=match: f"M {_number(m['d'], 'zh', cfg)}乘{_number(m['l'], 'zh', cfg)}")
@@ -1233,7 +1290,7 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                 lambda m=match: f"{m['a']} 比 {m['b']}")
         for match in re.finditer(
             r"(?<![A-Za-z0-9_¥￥$€£+\-−])(?P<lsign>[+\-−]?)(?P<cur>[¥￥$€£])[ \t]*(?P<rsign>[+\-−]?)(?P<n>" + _zh_num_or_grouped +
-            r")(?:[ \t]*(?P<mag>[万亿]))?(?:[ \t]*/[ \t]*(?P<per>" + _zh_per_pat + r"))?(?![A-Za-z0-9_]|\.\d)",
+            r")(?:[ \t]*(?P<mag>[万亿]))?(?:[ \t]*(?P<cunit>元|块|美元|欧元|英镑|港元|日元))?(?:[ \t]*/[ \t]*(?P<per>" + _zh_per_pat + r"))?(?![A-Za-z0-9_]|\.\d)",
             text,
         ):
             if match["lsign"] and match["rsign"]:
@@ -1245,7 +1302,8 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                 # Drop trailing .00 on currency amounts like 1,299.50 -> 1299.5 or 100.00 -> 100
                 if "." in n_clean:
                     n_clean = n_clean.rstrip("0").rstrip(".")
-                out = prefix + _number(n_clean, "zh", cfg) + (m["mag"] or "") + _zh_cur[m["cur"]]
+                unit_s = m["cunit"] or _zh_cur[m["cur"]]
+                out = prefix + _number(n_clean, "zh", cfg) + (m["mag"] or "") + unit_s
                 if m["per"]:
                     out += "每" + _zh_period[m["per"]]
                 return out
@@ -1374,7 +1432,7 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                 ("16", "9"), ("9", "16"), ("4", "3"), ("3", "4"), ("21", "9"),
                 ("16", "10"), ("3", "2"), ("2", "3"), ("1", "1"), ("32", "9"),
             }
-            has_ratio_cue = bool(re.search(r"宽高比|长宽比|屏幕比|画幅|比例尺|比例|缩放|配比|比率|比值|对比|比分|胜负|纵横比", clause_ctx))
+            has_ratio_cue = bool(re.search(r"宽高比|长宽比|屏幕比|画幅|比例尺|比例|缩放|配比|比率|比值|对比|比分|胜负|纵横比|划分|分配|拆分|切分|分组|分割|混合|调配", clause_ctx))
             has_clock_cue = bool(re.search(r"时间|开放|午休|值守|点|分|秒|上午|下午|晚上|凌晨|录音|时间戳|时长|耗时", clause_ctx))
             if (has_ratio_cue or is_std_aspect) and not (has_clock_cue and not has_ratio_cue):
                 add(match.start(), match.end(), "chinese_ratio",
@@ -1461,15 +1519,15 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                 op_s = " 等于 " if m["op"] == "=" else (m["op"] or " ")
                 return f"{m_s}{op_s}{_number(m['n'], 'zh', cfg)}倍"
             add(match.start(), match.end(), "chinese_valuation_multiple", zh_val_mult)
-        # Chinese simple fractions with fraction cue (e.g. 进度完成 3/4, 占比 2/3).
+        # Chinese simple fractions with fraction cue (e.g. 进度完成 3/4, 占比 2/3, 完成率 3/5).
         for match in re.finditer(r"(?<![A-Za-z0-9_./])(?P<a>[1-9]\d?)/(?P<b>[1-9]\d{0,2})(?![A-Za-z0-9_./])", text):
             a_val, b_val = int(match["a"]), int(match["b"])
             prefix = text[max(0, match.start() - 24):match.start()]
             suffix = text[match.end():match.end() + 12]
             if (a_val < b_val <= 100
-                    and re.search(r"(?:占比|占|完成|进度|超过|超|不足|低于|高于|约|大约|达到|近|提升(?:至|到)?|提高(?:至|到)?|下降|减少|增加|淘汰|约占|原来的|原有的|节省|节约|压缩至|缩减|降至|降到|缩小至|扩大到|缩短|降低|突破|接近|高达|仅为|仅占)[ \t]*$", prefix)
+                    and re.search(r"(?:占比|占|完成率|合格率|通过率|成功率|准确率|命中率|召回率|覆盖率|普及率|转化率|渗透率|完成|进度|比例|份额|概率|超过|超|不足|低于|高于|约|大约|达到|去到|升至|升到|跌至|跌到|近|提升(?:至|到)?|提高(?:至|到)?|下降|减少|增加|淘汰|约占|原来的|原有的|节省|节约|压缩至|缩减|降至|降到|缩小至|扩大到|缩短|降低|突破|接近|高达|仅为|仅占|占了|剩下|剩余)[ \t]*$", prefix)
                     and not _ZH_DATE_CUE.search(prefix)
-                    and not re.match(r"[ \t]*(?:mmHg|kPa|月|日)", suffix)):
+                    and not re.match(r"[ \t]*(?:mmHg|kPa|月|日|[+\-−×÷*/=])", suffix)):
                 add(match.start(), match.end(), "chinese_fraction",
                     lambda a=a_val, b=b_val: _integer(b, "zh") + "分之" + _integer(a, "zh"))
         # Chinese fiscal years, quarters, and half-years (e.g. FY2026, Q4, H1 2026).
@@ -1482,9 +1540,9 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
         for match in re.finditer(r"(?<![A-Za-z0-9_])Q(?P<q1>[1-4])[ \t]*[-–—~～][ \t]*Q(?P<q2>[1-4])(?![A-Za-z0-9_])", text):
             add(match.start(), match.end(), "chinese_quarter_range",
                 lambda m=match: f"Q {_number(m['q1'], 'zh', cfg)} 到 Q {_number(m['q2'], 'zh', cfg)}")
-        # Chinese fiscal quarter/half (2026Q3 / 2026 Q3 -> 二零二六年第三季度, 2026H1 -> 二零二六年上半年).
+        # Chinese fiscal quarter/half (2026Q3 / 2026 Q3 / 2025年Q4 -> 二零二五年第四季度, 2025年H1 -> 二零二五年上半年).
         # Must precede bare chinese_quarter (Q[1-4]) so spaced "2026 Q1" isn't shadowed by "Q1".
-        for match in re.finditer(r"(?<![A-Za-z0-9_.])(?P<y>(?:19|20)\d{2})[ \t]*(?P<p>Q[1-4]|H[12])(?![A-Za-z0-9_])", text):
+        for match in re.finditer(r"(?<![A-Za-z0-9_.])(?P<y>(?:19|20)\d{2})[ \t]*年?[ \t]*(?P<p>Q[1-4]|H[12])(?![A-Za-z0-9_])", text):
             def zh_fiscal(m=match):
                 ys = _digits(m["y"], "zh", cfg) + "年"
                 p = m["p"]
@@ -1537,14 +1595,16 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
             add(match.start(), match.end(), "chinese_mobile_hyphen",
                 lambda m=match: f"{_digits(m['p1'], 'zh', cfg)} {_digits(m['p2'], 'zh', cfg)} {_digits(m['p3'], 'zh', cfg)}")
         # Chinese natural fractions (2/3 的模型 -> 三分之二, 1/10 秒 -> 十分之一, 3/4 权重 -> 四分之三).
+        # Never steal an operand from an arithmetic expression like "1/3 + 2/5 的结果"!
         for match in re.finditer(r"(?<![A-Za-z0-9_./])(?P<num>[1-9]\d?)/(?P<den>[1-9]\d?)(?![A-Za-z0-9_./])", text):
             num_i, den_i = int(match["num"]), int(match["den"])
-            if num_i < den_i and re.match(
+            pre_frac = text[max(0, match.start() - 24):match.start()]
+            if num_i < den_i and not re.search(r"[+\-−×÷*=][ \t]*$", pre_frac) and re.match(
                 r"[ \t]*(?:的|秒|分|小时|米|升|克|吨|场景|比例|占比|份额|以上|以下|左右|用户|模型|客户|企业|"
                 r"样本|权重|参数|来自|已|完成|实现|达到|超过|不足|采用|使用|支持|覆盖|部署|数据|流量|算力|时间|成本|能耗|空间|内存|显存|带宽)",
                 text[match.end():],
             ):
-                if not _ZH_DATE_LABEL.search(text[max(0, match.start() - 24):match.start()]):
+                if not _ZH_DATE_LABEL.search(pre_frac):
                     add(match.start(), match.end(), "chinese_fraction",
                         lambda n=match["num"], d=match["den"]: f"{_number(d, 'zh', cfg)}分之{_number(n, 'zh', cfg)}")
         # Chinese ordinal ranges (第1-5节 -> 第一到五节, 第6-10章 -> 第六到十章).
@@ -1617,9 +1677,9 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                     out += f"{_number(m['s'], 'zh', cfg)}秒"
                 return out
             add(match.start(), match.end(), "chinese_dms_angle", zh_dms)
-        # Chinese date range with dash/tilde between Chinese date tokens (9月15日-9月20日, 3月-5月, 2025年-2026年).
+        # Chinese date range with dash/tilde between Chinese date tokens (9月15-20日, 9月15日-9月20日, 3月-5月, 2025年-2026年).
         for match in re.finditer(
-            r"(?P<d1>(?:(?:19|20)\d{2}年)?(?:\d{1,2}月(?:\d{1,2}[日号])?)|(?:19|20)\d{2}年)[ \t]*[-–—~～][ \t]*"
+            r"(?P<d1>(?:(?:19|20)\d{2}年)?(?:\d{1,2}月(?:\d{1,2}[日号]?)?)|(?:19|20)\d{2}年)[ \t]*[-–—~～][ \t]*"
             r"(?P<d2>(?:(?:19|20)\d{2}年)?(?:\d{1,2}月(?:\d{1,2}[日号])?)|(?:19|20)\d{2}年|\d{1,2}[日号])",
             text,
         ):
@@ -1630,13 +1690,21 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                     return s
                 return _cn_d(m["d1"]) + "到" + _cn_d(m["d2"])
             add(match.start(), match.end(), "chinese_cn_date_range", zh_cn_date_range)
-        # Chinese year range before 学年/年度/年/届/赛季/财年 (2025-2026学年, 2025/2026学年 -> 二零二五到二零二六学年).
+        # Chinese year range before 学年/年度/年/届/赛季/财年 (2025-2026学年, 2025 至 2026 年度, 2025/26财年).
         for match in re.finditer(
-            r"(?<![A-Za-z0-9_.\-])(?P<y1>(?:19|20)\d{2})[ \t]*[-–—~～/][ \t]*(?P<y2>(?:19|20)\d{2})(?=(?:学年|年度|年|届|赛季|财年))",
+            r"(?<![A-Za-z0-9_.\-])(?P<y1>(?:19|20)\d{2})[ \t]*(?P<sep>[-–—~～/]|至|到)[ \t]*(?P<y2>(?:19|20)\d{2}|\d{2})(?=[ \t]*(?:学年|年度|年|届|赛季|财年))",
             text,
         ):
             add(match.start(), match.end(), "chinese_year_range",
-                lambda m=match: _digits(m["y1"], "zh", cfg) + "到" + _digits(m["y2"], "zh", cfg))
+                lambda m=match: _digits(m["y1"], "zh", cfg) + ("至" if m["sep"] == "至" else "到") + _digits(m["y2"], "zh", cfg))
+        # Chinese shopping/cultural dotted date codes (6.18购物节 -> 六一八购物节, 3.15晚会 -> 三一五晚会).
+        for match in re.finditer(
+            r"(?<![A-Za-z0-9_.\-])(?P<m>6|3)\.(?P<d>18|15)(?=[ \t]*(?:购物节|购物|大促|晚会|打假|活动|狂欢|消费))",
+            text,
+        ):
+            if (match["m"], match["d"]) in {("6", "18"), ("3", "15")}:
+                add(match.start(), match.end(), "chinese_festival_date_code",
+                    lambda m=match: _digits(m["m"] + m["d"], "zh", cfg))
         # Programming array slices in zh BEFORE _CLOCK (arr[0:10] -> arr 切片 零到十, tensor[:128] -> tensor 切片 到一百二十八)
         for match in re.finditer(
             r"(?<![A-Za-z0-9_])(?P<id>[A-Za-z_][A-Za-z0-9_]{0,15})\[(?P<a>\d*):(?P<b>\d*)(?::(?P<c>\d+))?\]",
@@ -1656,12 +1724,16 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
             if re.search(r"(?:比率|比例|比分|画幅|宽高比|纵横比|长宽比|压缩比|配比|对比|缩放|信噪比|胜率|战绩)[ \t:：为是约]*$", ctx_r):
                 add(match.start(), match.end(), "chinese_ratio",
                     lambda m=match: _number(m["a"], "zh", cfg) + "比" + _number(m["b"], "zh", cfg))
-        # Chinese duration before find_vits2_numbers misreads 00:05:30 as a clock time.
+        # Chinese duration before find_vits2_numbers misreads 00:05:30 (or listed durations like 时长 00:00:30、02:15:00) as clock times.
         _zh_dur_cues = cfg.get("duration_cues", {}).get("zh", [])
         if _zh_dur_cues:
-            _zh_dur_re = re.compile(r"(?:" + "|".join(re.escape(c) for c in _zh_dur_cues) + r")[ \t:：为是约]*$")
+            _zh_dur_re = re.compile(r"(?:" + "|".join(re.escape(c) for c in _zh_dur_cues) + r")")
             for match in _CLOCK.finditer(text):
-                if _zh_dur_re.search(text[max(0, match.start() - 20):match.start()]):
+                imm_pre = text[max(0, match.start() - 12):match.start()]
+                if re.search(r"(?:上午|下午|凌晨|晚上|早上|中午|傍晚|朝早|晏昼|夜晚)[ \t]*$", imm_pre):
+                    continue
+                clause_left = re.split(r"[,，;；。!?？！()（）\n]", text[max(0, match.start() - 40):match.start()])[-1]
+                if _zh_dur_re.search(clause_left):
                     add(match.start(), match.end(), "chinese_duration",
                         lambda m=match: _clock(m.group(), True, clock_lang, cfg))
         # Chinese numeric intervals like 置信区间为 [78.2, 86.6], x ∈ [0, 1], x ∈ [0, +∞), x ∈ (-∞, 0]
@@ -1745,24 +1817,26 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
             r"(?P<op>[∑∏])(?:_\{(?P<lo>[^}]+)\})?(?:\^(?:\{(?P<hi1>[^}]+)\}|(?P<hi2>[∞A-Za-z0-9]+)))?",
             text,
         ):
-            def zh_sum(m=match):
-                verb = "求和" if m["op"] == "∑" else "连乘"
+            verb_word = "求和" if match["op"] == "∑" else "连乘"
+            has_pre_verb = bool(re.search(verb_word + r"[ \t:：]*$", text[max(0, match.start() - 6):match.start()]))
+            def zh_sum(m=match, verb=verb_word, pre_v=has_pre_verb):
                 lo, hi = m["lo"] or "", m["hi1"] or m["hi2"] or ""
                 if lo and hi:
                     lo_s = re.sub(r"([A-Za-z])[ \t]*=[ \t]*(\d+)", lambda lm: f"{lm.group(1).upper()}等于{_number(lm.group(2), 'zh', cfg)}", lo)
                     hi_s = "正无穷" if hi == "∞" else (_number(hi, "zh", cfg) if hi.isdigit() else hi.upper())
-                    return f"从{lo_s}到{hi_s}{verb} "
-                return verb + " "
+                    return f"从{lo_s}到{hi_s} " if pre_v else f"从{lo_s}到{hi_s}{verb} "
+                return "" if pre_v else verb + " "
             add(match.start(), match.end(), "chinese_sum_prod", zh_sum)
         # 3) Limit lim_{x→0} or lim_{x 到 0}
         for match in re.finditer(
             r"\blim_\{(?P<var>[A-Za-z])[ \t]*(?:→|到)[ \t]*(?P<tgt>[+\-−∞A-Za-z0-9.]+)\}",
             text,
         ):
-            def zh_lim(m=match):
+            has_pre_lim = bool(re.search(r"极限[ \t:：]*$", text[max(0, match.start() - 6):match.start()]))
+            def zh_lim(m=match, pre_l=has_pre_lim):
                 t = m["tgt"]
                 t_s = "正无穷" if t == "∞" else ("负无穷" if t in ("-∞", "−∞") else (_number(t, "zh", cfg) if re.fullmatch(r"[+\-−]?\d+(?:\.\d+)?", t) else t.upper()))
-                return f"当{m['var'].upper()}趋近于{t_s}时的极限 "
+                return f"当{m['var'].upper()}趋近于{t_s}时 " if pre_l else f"当{m['var'].upper()}趋近于{t_s}时的极限 "
             add(match.start(), match.end(), "chinese_limit", zh_lim)
         # 4) Differential dx/dt/dy inside integral/derivative context (never split total derivative dy/dx!)
         for match in re.finditer(r"(?<![A-Za-z0-9_/])d(?P<v>[xytuv])(?![A-Za-z0-9_/])", text):
@@ -2247,36 +2321,100 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
         months = "|".join(re.escape(month) for month in cfg["months"]["en"])
         abbr_pat = "|".join(re.escape(k) + r"\.?" for k in sorted(_en_abbr_months, key=len, reverse=True))
         for match in re.finditer(r"\b(?P<month>" + months + r"|" + abbr_pat + r")\s+(?P<day>\d{1,2})"
-                                 r"(?:st|nd|rd|th)?(?![A-Za-z0-9_.])", text, re.I):
+                                 r"(?:st|nd|rd|th)?(?![A-Za-z0-9_]|\.\d)", text, re.I):
+            raw_m = match["month"].rstrip(".")
+            is_abbr = raw_m.lower() in _en_abbr_months
             year = re.match(r"(?:[ \t]*,[ \t]*|[ \t]+)(\d{4})(?!\d)", text[match.end():])
-            date_cue = re.search(r"\b(?:on|dated|date(?: is)?|from|to|until|through|by|since)\s*$", text[:match.start()], re.I)
-            if not year and not date_cue:
+            date_cue = re.search(r"\b(?:on|dated|dates?(?: is)?|from|to|until|through|by|since)[ \t:]*$", text[:match.start()], re.I)
+            day_i = int(match["day"])
+            if not (1 <= day_i <= 31):
                 continue
-            def named_date(m=match, y=int(year[1]) if year else 2000):
-                raw_m = m["month"].rstrip(".")
-                full_m = _en_abbr_months.get(raw_m.lower(), raw_m)
+            if not year and not date_cue and not is_abbr:
+                continue
+            def named_date(m=match, rm=raw_m, y=int(year[1]) if year else 2000):
+                full_m = _en_abbr_months.get(rm.lower(), rm)
                 month = [name.lower() for name in cfg["months"]["en"]].index(full_m.lower()) + 1
                 date(y, month, int(m["day"]))
                 return full_m + " " + _integer(int(m["day"]), "en", to="ordinal")
             add(match.start(), match.end(), "english_named_date", named_date)
-        # English currency+magnitude ($1.5B, $250M, $45K), K+ counts (100K+), multipliers (3.5x), common fractions (1/4, 3/4)
-        for match in re.finditer(r"(?<![A-Za-z0-9_])(?P<cur>[$€£])(?P<n>\d+(?:\.\d+)?)(?P<mag>[KMBT])(?![A-Za-z0-9_])", text):
-            def en_cur_mag(m=match):
-                m_word = {"K": "thousand", "M": "million", "B": "billion", "T": "trillion"}[m["mag"]]
-                c_word = {"$": "dollars", "€": "euros", "£": "pounds"}[m["cur"]]
-                return f"{_number(m['n'], 'en', cfg)} {m_word} {c_word}"
-            add(match.start(), match.end(), "en_currency_mag", en_cur_mag)
+        # US numeric dates MM/DD/YYYY (e.g. 12/28/2026 -> December twenty-eighth, two thousand and twenty-six)
+        for match in re.finditer(r"(?<![A-Za-z0-9_./])(?P<m>0?[1-9]|1[0-2])/(?P<d>0?[1-9]|[12]\d|3[01])/(?P<y>(?:19|20)\d{2})(?![A-Za-z0-9_/]|\.\d)", text):
+            raw_us = f"{match['y']}-{int(match['m']):02d}-{int(match['d']):02d}"
+            try:
+                date(int(match["y"]), int(match["m"]), int(match["d"]))
+            except ValueError:
+                continue
+            add(match.start(), match.end(), "en_us_date", lambda v=raw_us: _date(v, "en", cfg))
+        # English K+ counts (100K+), bare 1.2M downloads, multipliers (3.5x), common fractions (1/4, 3/4)
         for match in re.finditer(r"(?<![A-Za-z0-9_.])(?P<n>\d+(?:\.\d+)?)(?P<mag>[KMB])\+(?![A-Za-z0-9_])", text):
             def en_k_plus(m=match):
                 m_word = {"K": "thousand", "M": "million", "B": "billion"}[m["mag"]]
                 return f"{_number(m['n'], 'en', cfg)} {m_word} plus"
             add(match.start(), match.end(), "en_mag_plus", en_k_plus)
+        for match in re.finditer(
+            r"(?<![A-Za-z0-9_.])(?P<n>\d+(?:\.\d+)?)(?P<mag>[KMB])(?=[ \t]+(?:downloads?|users?|developers?|customers?|views?|tokens?|parameters?|params?|samples?|rows?|queries|requests?|devices?|people|items?|records?|calls?|files?|lines?|dollars?|euros?|pounds?|visits?|sessions?|subscribers?|followers?|installs?)\b)",
+            text,
+        ):
+            def en_bare_mag(m=match):
+                m_word = {"K": "thousand", "M": "million", "B": "billion"}[m["mag"]]
+                return f"{_number(m['n'], 'en', cfg)} {m_word}"
+            add(match.start(), match.end(), "en_bare_mag", en_bare_mag)
+        # English percentage ranges (15.5%–22.3%, 10%-20%) BEFORE single quantity '%'
+        for match in re.finditer(
+            r"(?<![A-Za-z0-9_.])(?P<a>\d+(?:\.\d+)?)%[ \t]*[-–—][ \t]*(?P<b>\d+(?:\.\d+)?)%(?![A-Za-z0-9_])",
+            text,
+        ):
+            add(match.start(), match.end(), "en_percent_range",
+                lambda m=match: f"{_number(m['a'], 'en', cfg)} percent to {_number(m['b'], 'en', cfg)} percent")
+        # English software 3-part versions (Python 3.12.4, TensorRT 8.5.2, Ubuntu 22.04.3) BEFORE ambiguous_dotted_identifier
+        for match in re.finditer(
+            r"(?<![A-Za-z0-9_])(?P<sw>[A-Za-z][A-Za-z0-9+]{1,15})[ \t]+(?P<ver>\d+\.\d+\.\d+)(?![A-Za-z0-9_]|\.\d)",
+            text,
+        ):
+            if match["sw"].upper() not in {"CIDR", "IP", "IPV4", "DNS", "GW", "GATEWAY", "HOST", "MASK", "SUBNET", "SECTION", "CHAPTER", "CLAUSE"}:
+                def en_sw_ver(m=match):
+                    parts = m["ver"].split(".")
+                    spoken_p = [_digits(p, "en", cfg) if (len(p) > 1 and p.startswith("0")) else _number(p, "en", cfg) for p in parts]
+                    return m["sw"] + " " + " point ".join(spoken_p)
+                add(match.start(), match.end(), "en_software_version", en_sw_ver)
+        # English phone numbers (+1 (800) 555-0199, +1-800-555-0199, +86-10-8282-6688, 400-800-1234)
+        for match in re.finditer(
+            r"(?<![A-Za-z0-9_])(?:\+(?P<cc>\d{1,3})[ \t-]+)?(?:\((?P<pa>\d{3})\)[ \t-]+|(?P<p1>\d{2,3})-)(?P<p2>\d{3,4})-(?P<p3>\d{4})(?![A-Za-z0-9_-])",
+            text,
+        ):
+            if not match["cc"] and not match["pa"] and len(match["p1"] or "") < 3:
+                continue
+            def en_phone(m=match):
+                parts = []
+                if m["cc"]:
+                    parts.append("plus " + _digits(m["cc"], "en", cfg))
+                area = m["pa"] or m["p1"]
+                parts.extend([_digits(area, "en", cfg), _digits(m["p2"], "en", cfg), _digits(m["p3"], "en", cfg)])
+                return ", ".join(parts)
+            add(match.start(), match.end(), "en_phone", en_phone)
+        # English '#N' number markers (Ranked #1, Issue #108, Order #20261228001)
+        for match in re.finditer(r"(?<![A-Za-z0-9_])#(?P<n>\d+)(?![A-Za-z0-9_])", text):
+            def en_hash_num(m=match):
+                n = m["n"]
+                val = _digits(n, "en", cfg) if (len(n) >= 10 or (len(n) > 1 and n.startswith("0"))) else _number(n, "en", cfg)
+                return "number " + val
+            add(match.start(), match.end(), "en_hash_number", en_hash_num)
+        # English formal title/reference abbreviations (Prof. Li, Fig. 3, vs., Jr.)
+        for match in re.finditer(r"\bProf\.(?=[ \t]+[A-Z])", text):
+            add(match.start(), match.end(), "en_title_prof", lambda: "Professor")
+        for match in re.finditer(r"\bFig\.(?=[ \t]+\d)", text):
+            add(match.start(), match.end(), "en_ref_fig", lambda: "Figure")
+        for match in re.finditer(r"\bvs\.(?=[ \t]+[A-Za-z0-9])", text, re.I):
+            add(match.start(), match.end(), "en_abbr_vs", lambda: "versus")
+        for match in re.finditer(r"\bJr\.(?![A-Za-z0-9_])", text):
+            add(match.start(), match.end(), "en_abbr_jr", lambda: "Junior")
         # English 24/7, aspect ratios (16:9, 21:9, 4:3), AV resolutions (4K@60Hz, 1080p@120fps), multiplier ranges (3.2x–5.4x), fiscal periods (Q1–Q4, H1, FY2025)
         for match in re.finditer(r"(?<![A-Za-z0-9_])24/7(?![A-Za-z0-9_])", text):
             add(match.start(), match.end(), "en_24_7", lambda: "twenty-four seven")
         for match in re.finditer(r"(?<![A-Za-z0-9_:])(?P<a>16|21|32|4|3|9):(?P<b>9|10|3|2|16)(?![A-Za-z0-9_:])", text):
             if (match["a"], match["b"]) in {("16", "9"), ("21", "9"), ("32", "9"), ("16", "10"), ("4", "3"), ("3", "2"), ("9", "16")}:
-                if re.search(r"\b(?:aspect|ratio|screen|display|video|widescreen|format)\b", _context(text, match.start(), match.end()), re.I):
+                # Single-digit right side (16:9, 21:9, 4:3, 3:2) can never be HH:MM clock time!
+                if len(match["b"]) == 1 or re.search(r"\b(?:aspect|ratio|screen|display|video|widescreen|format)\b", _context(text, match.start(), match.end()), re.I):
                     add(match.start(), match.end(), "en_aspect_ratio",
                         lambda m=match: f"{_number(m['a'], 'en', cfg)} by {_number(m['b'], 'en', cfg)}")
         for match in re.finditer(
@@ -2315,7 +2453,7 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
         for match in re.finditer(r"(?<![A-Za-z0-9_./])(1/2|1/3|2/3|1/4|3/4)(?![A-Za-z0-9_/]|\.\d)", text):
             if not has_explicit_math_context(text, match.start()) or re.search(r"_[A-Za-z0-9]", text[max(0, match.start() - 16):match.start()]):
                 add(match.start(), match.end(), "en_common_frac", lambda f=match.group(1): _en_fracs[f])
-        # English clock range with AM/PM (3:30 PM - 5:00 PM)
+        # English clock range with AM/PM (3:30 PM - 5:00 PM) and bare 24h/12h range (09:00-11:30)
         for match in re.finditer(
             r"(?<![A-Za-z0-9_:])(?P<t1>\d{1,2}:\d{2})[ \t]*(?P<ap1>AM|PM|a\.m\.|p\.m\.)[ \t]*[-–—][ \t]*(?P<t2>\d{1,2}:\d{2})[ \t]*(?P<ap2>AM|PM|a\.m\.|p\.m\.)",
             text,
@@ -2324,6 +2462,13 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
             def en_ampm_range(m=match):
                 return f"{_clock(m['t1'], False, 'en', cfg)} {m['ap1']} to {_clock(m['t2'], False, 'en', cfg)} {m['ap2']}"
             add(match.start(), match.end(), "en_ampm_clock_range", en_ampm_range)
+        for match in re.finditer(
+            r"(?<![A-Za-z0-9_:])(?P<t1>\d{1,2}:\d{2})[ \t]*[-–—][ \t]*(?P<t2>\d{1,2}:\d{2})(?![A-Za-z0-9_:])",
+            text,
+        ):
+            def en_bare_clock_range(m=match):
+                return f"{_clock(m['t1'], False, 'en', cfg)} to {_clock(m['t2'], False, 'en', cfg)}"
+            add(match.start(), match.end(), "en_clock_range", en_bare_clock_range)
     # Multilingual clock ranges, showroom specs, ordinals, multipliers & EU/RU currency shorthands (de/fr/es/ru)
     if language == "de":
         for match in re.finditer(r"(?<![A-Za-z0-9_.])(?P<n>\d+(?:[.,]\d+)?)[ \t]*(?P<mag>Mio\.|Mrd\.)(?:[ \t]*€)?", text):
@@ -2501,17 +2646,23 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
     if language == "zh":
         for match in _zh_magnitude_unit_pattern().finditer(text):
             unit = cfg["unit_symbol_aliases"].get(match["u"], match["u"])
-            add(match.start(), match.end(), "magnitude_quantity",
-                lambda m=match, u=unit: _join([
-                    _number(m["n"], "zh", cfg) + m["mag"],
-                    _unit_form(cfg["units"][u]["zh"], m["n"], "zh")], "zh"))
+            def _mag_qty(m=match, u=unit):
+                head = _number(m["n"], "zh", cfg) + m["mag"]
+                tail = _unit_form(cfg["units"][u]["zh"], m["n"], "zh")
+                # Keep a space after "亿" so Jieba doesn't glue "亿千瓦时" into one token
+                # (which blurs "一百亿千瓦时" into "110千瓦时" in ASR).
+                if m["mag"] == "亿" and tail and tail[0] >= "\u4e00":
+                    return head + " " + tail
+                return _join([head, tail], "zh")
+            add(match.start(), match.end(), "magnitude_quantity", _mag_qty)
     for match in _IPV4.finditer(text):
         prefix = text[max(0, match.start()-48):match.start()]
         valid = all(int(part) <= 255 for part in match.group().split("."))
         cue = re.search(_IPV4_CUES[language] + r"[ \t:=：]*$", prefix, re.I)
-        if valid and cue:
+        port_ahead = re.match(r":(?P<port>\d{2,5})(?![A-Za-z0-9_])", text[match.end():])
+        if valid and (cue or (port_ahead and language in {"zh", "en"})):
             cidr = re.match(r"/(?P<mask>\d{1,2})(?![A-Za-z0-9_])", text[match.end():])
-            port = re.match(r":(?P<port>\d{2,5})(?![A-Za-z0-9_])", text[match.end():]) if (not cidr and language == "zh") else None
+            port = port_ahead if (not cidr and language in {"zh", "en"}) else None
             end_ip = match.end() + (cidr.end() if cidr and int(cidr["mask"]) <= 32 else (port.end() if port else 0))
             mask_val = cidr["mask"] if cidr and int(cidr["mask"]) <= 32 else None
             port_val = port["port"] if port else None
@@ -2525,7 +2676,8 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                     slash_w = cfg["literal_symbol_words"]["/"].get(language, "/")
                     out += " " + slash_w + " " + _number(mv, language, cfg)
                 elif pv is not None:
-                    out += " 冒号 " + _digits(pv, language, cfg)
+                    colon_w = "冒号" if language == "zh" else "colon"
+                    out += f" {colon_w} " + _digits(pv, language, cfg)
                 return out
             add(match.start(), end_ip, "ipv4", render_ip)
     if language == "en":
@@ -2544,6 +2696,8 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
 
         for start, end, spoken in find_vits2_numbers(text, language, read_number):
             if any(char.isdigit() for char in text[start:end]):
+                if language == "zh" and ":" in text[start:end]:
+                    spoken = re.sub(r"^二点(?=整|零?[一二三四五六七八九十]+分)", "两点", spoken)
                 add(start, end, "number_context", lambda value=spoken: value)
         if language == "zh" and re.search(r"[–—~～到至><≤≥≠℃℉]", text):
             # Claim whole ranges and comparisons before a lone unit can
@@ -2554,17 +2708,35 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                     spoken = re.sub(r"百分之([正负])", r"\1百分之", spoken)
                     add(start, end, "measurement", lambda value=spoken: value)
     if language == "zh":
-        for match in _ZH_MONTH_DAY.finditer(text):
+        _zh_md_pre_re = re.compile(r"(?:请于|定于|将于|拟于|截至|截止到|截止于|截止至|于)[ \t]*$")
+        _zh_md_suf_re = re.compile(
+            r"[ \t]*(?:截止|发布|上线|开始|结束|召开|举行|举办|开会|参会|汇报|评审|发版|交付|启用|生效|启动|到期|更新|"
+            r"之前|之后|以前|以后|前|后|当天|起|止)"
+        )
+        _zh_md_unit_guard = re.compile(r"[ \t]*(?:[%％℃℉元块万亿千百]|美元|欧元|日元|英镑|人民币|[A-Za-zμµΩ°])")
+        for match in re.finditer(r"(?<![A-Za-z0-9_./+−-])(\d{1,2})([./-])(\d{1,2})(?![A-Za-z0-9_]|[./-]\d)", text):
             start, end = match.span()
+            m_str, sep_ch, d_str = match.group(1), match.group(2), match.group(3)
+            m_val, d_val = int(m_str), int(d_str)
+            if not (1 <= m_val <= 12 and 1 <= d_val <= 31):
+                continue
             prefix = text[max(0, start-64):start]
             suffix_md = text[end:min(len(text), end+16)]
-            if ((_ZH_DATE_LABEL.search(prefix) or _ZH_DATE_WEEKDAY.match(text, end)
-                 or ("/" in match.group() and re.match(r"[ \t]*(?:截止|发布|上线|开始|结束|召开|举行|举办|开会|参会|汇报|评审|发版|交付|启用|生效|启动|到期|更新|之前|之后|以前|以后|当天|起|止)", suffix_md)))
+            if _zh_md_unit_guard.match(suffix_md):
+                continue
+            # For "-" (e.g. 12-08 召开评审会) and "." (e.g. 请于 12.08 前), require leading zero on day or explicit date cue so math/decimals stay safe.
+            has_date_cue = bool(
+                _ZH_DATE_LABEL.search(prefix)
+                or _ZH_DATE_WEEKDAY.match(text, end)
+                or (sep_ch == "/" and (_zh_md_pre_re.search(prefix) or _zh_md_suf_re.match(suffix_md)))
+                or (sep_ch == "-" and (len(d_str) == 2 or len(m_str) == 2) and (_zh_md_pre_re.search(prefix) or _zh_md_suf_re.match(suffix_md)))
+                or (sep_ch == "." and len(d_str) == 2 and d_str.startswith("0") and (_zh_md_pre_re.search(prefix) or _zh_md_suf_re.match(suffix_md)))
+            )
+            if (has_date_cue
                     and not identifier_prefix.search(prefix) and not _ZH_DECIMAL_LABEL.search(prefix)
                     and not has_explicit_math_context(text, start)):
-                # Use a leap year to validate the fields of a yearless date.
-                raw = "2000-" + re.sub(r"[./]", "-", match.group())
-                add(start, end, "month_day", lambda: _date(raw, "zh", cfg).partition("年")[2])
+                raw = f"2000-{m_val:02d}-{d_val:02d}"
+                add(start, end, "month_day", lambda raw=raw: _date(raw, "zh", cfg).partition("年")[2])
     for match in _DATE_LIKE.finditer(text):
         add(match.start(), match.end(), "ambiguous_date_format", lambda m=match: m.group())
     if language in {"de", "es"}:
@@ -2825,6 +2997,25 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
             # Never swallow snake_case code assignments (CUDA_VISIBLE_DEVICES=0,1, kv_cache_dtype=fp8) or matrix/stats calls (det(A) ≠ 0, rank(A) = 3) as unsupported_formula!
             if ("_" in raw and "=" in raw) or re.search(r"\b(?:det|tr|rank|Var|Cov|Std|argmax|argmin)\s*\(", raw):
                 continue
+            # Unwrap parenthesized relational/math formulas like (p < 0.01), (x > 0), (a + b = c)
+            # so _MathParser speaks '<'/'='/'>' cleanly instead of swallowing them as unsupported_formula.
+            if parsed.startswith("(") and parsed.endswith(")"):
+                _p_inner = parsed[1:-1]
+                _p_vals = [
+                    m.group().replace(",", ".") if language in _COMMA_LANGUAGES else m.group()
+                    for m in token_pattern.finditer(_p_inner)
+                ]
+                if not token_pattern.sub("", _p_inner).strip() and _p_vals:
+                    try:
+                        _p_node = _MathParser(_p_vals).parse()
+                    except ValueError:
+                        _p_node = None
+                    if _p_node is not None:
+                        add(start + 1, end - 1, "math", lambda node=_p_node: _speak_math(node, language, cfg))
+                        continue
+            # Never treat CLI short flags after prose words ("up -d", "or -v") as unsupported_formula!
+            if re.fullmatch(r"[a-z]{2,15}[ \t]+-[A-Za-z]", parsed):
+                continue
             # Handle code/command wrappers around a valid math formula, e.g. print(y = 2x - 3):
             # parse the inner formula directly rather than swallowing the whole call as unsupported_formula.
             _wrap_m = re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]{1,20}[ \t]*\()([^()]+)(\))", parsed)
@@ -3056,7 +3247,10 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
         }
         for match in re.finditer("[" + "".join(re.escape(k) for k in _zh_ext_sym) + "]", text):
             ch = match.group()
-            add(match.start(), match.end(), "chinese_ext_math_sym", lambda ch=ch: " " + _zh_ext_sym[ch] + " ")
+            if ch == "∇" and re.search(r"梯度[ \t]*$", text[max(0, match.start() - 8):match.start()]):
+                add(match.start(), match.end(), "chinese_ext_math_sym", lambda: " ")
+            else:
+                add(match.start(), match.end(), "chinese_ext_math_sym", lambda ch=ch: " " + _zh_ext_sym[ch] + " ")
         for match in re.finditer(r"≡", text):
             is_mod = bool(re.search(r"\bmod\b", text[match.end():match.end() + 24]))
             add(match.start(), match.end(), "chinese_equiv", lambda m=is_mod: " 同余于 " if m else " 恒等于 ")
@@ -3259,6 +3453,11 @@ def phoneme_chunks(phones, limit=220, preferred=180, first_limit=0):
         # A leading quote or parenthesis is not a speakable first fragment.
         boundaries = sorted({end for end in stops + words
                              if any(c.isalpha() for c in remaining[:end])})
+        if not boundaries:
+            # Long unpunctuated Cantonese / Mandarin clauses have no spaces between syllables;
+            # fall back to clean whole-syllable tone boundaries so TRT never crashes.
+            boundaries = sorted({m.end() for m in re.finditer(r"[¹²³⁴⁵⁶→↗↓↘]", remaining[:limit])
+                                 if any(c.isalpha() for c in remaining[:m.end()])})
         if first:
             early = [end for end in boundaries if end <= first_limit]
             phrase = [end for end in stops if first_limit // 2 <= end <= first_limit]
@@ -3982,6 +4181,8 @@ class Frontend:
         ordinary = "".join(masked)
         words = re.findall(r"[^\W\d_]+", ordinary)
         if not any(len(word) > 1 for word in words):
+            if re.search(r"[、，。；：！？《》「」]", text):
+                return "zh"
             return None
         if len(words) <= 3 and words[0].lower() in {
                 "compruebe", "comprueba", "verifique", "verifica", "resuelva", "resuelve"}:
@@ -4032,7 +4233,15 @@ class Frontend:
                     and ((len(words) <= 3 and cue_hits >= 1) or cue_hits >= 2)):
                 return "en"
         with self._lock:
-            return self._identifier.classify(ordinary)[0]
+            cls = self._identifier.classify(ordinary)[0]
+        # Above script checks already matched Han/Kana/Cyrillic/Thai. Never let
+        # langid misroute zero-CJK English pricing/math text (e.g. "$1.5B", "E=mc²")
+        # to zh/yue/ja/ru/th unless CJK punctuation appears with no English prose.
+        if cls in ("zh", "yue", "ja", "ru", "th"):
+            if re.search(r"[、，。；：！？]", text) and not any(w.lower() in _EN_FUNCTION_WORDS for w in words):
+                return "zh"
+            return "en"
+        return cls
 
     def bilingual_sentence_groups(self, text, inherited_language):
         """Group complete Mandarin and English sentences by reading language."""
@@ -4221,9 +4430,24 @@ class Frontend:
                 "利润", "份额", "排名", "编号", "代号", "序号", "密码", "地址", "端口", "路径",
                 "复杂度", "公差", "车牌号", "环境", "小数", "整数", "分数", "常数", "参数",
                 "变量", "特征", "权重", "误差", "精度", "容量", "带宽", "速率", "距离", "角度",
-                "率", "量", "数", "度", "比", "差", "积", "和", "商", "余", "分母", "分子", "指标",
+                "规模", "率", "量", "数", "度", "比", "差", "积", "和", "商", "余", "分母", "分子", "指标",
+                "核", "内核", "语言", "语种", "音色", "主题", "内容", "结论", "原因", "目的", "重点",
+                "核心", "底座", "基座", "主体", "定位", "策略", "机制", "原理", "流程", "路线", "方向",
+                "领域", "行业", "场景", "业务", "简称", "全称", "原名", "代码",
+            )
+            _wei2_soft_suffix = (
+                "引擎", "系统", "平台", "架构", "框架", "模型", "方案", "产品",
+                "服务", "组件", "模块", "工具", "设备", "终端", "节点", "接口", "协议",
+            )
+            _wei4_beneficiary = (
+                "用户", "客户", "企业", "行业", "一线", "开发者", "团队", "伙伴", "大家", "您", "我", "你",
+                "人类", "社会", "大众", "世界", "全球", "中国", "各行各业", "千行百业", "其", "之", "此",
+                "广大", "所有", "各类", "全", "业务", "生产", "研发", "工程", "教学", "科研", "医疗", "金融",
             )
             _buwei_follow = {"零", "空", "负", "正", "真", "假", "一", "二", "所动", "过"}
+            _de_verbs = set("做说写跑走看听吃睡玩打买卖穿拿放飞唱跳学讲念读算画拍开关变长生活死来去")
+            _de_comp_pfx = ("很", "太", "真", "挺", "蛮", "够", "最", "更", "不", "没", "非常", "比较", "特别", "十分", "极其", "飞快", "清楚", "明白", "准确", "顺畅", "自然", "稳定", "不错")
+            _zhe_non_part = {"急", "火", "凉", "迷", "魔", "陆", "落", "重", "力", "手", "眼", "想", "装", "色", "墨"}
             for index, (word, pos) in enumerate(words):
                 word_start = offset
                 phones = contextual[offset:offset + len(word)]
@@ -4259,7 +4483,8 @@ class Frontend:
                 elif word == "为" and (
                     (previous and (
                         previous.endswith(_wei2_prev_suffix)
-                        or previous in {"设", "记", "称", "作", "成", "视", "转", "定", "调", "改", "换", "降", "升", "折", "算"}
+                        or (previous.endswith(_wei2_soft_suffix) and not (following and following.startswith(_wei4_beneficiary)))
+                        or previous in {"设", "记", "称", "作", "成", "视", "转", "定", "调", "改", "换", "降", "升", "折", "算", "写", "表示", "定义"}
                         or (previous == "不" and (
                             (index >= 2 and words[index - 2][0].endswith(_wei2_prev_suffix))
                             or following in _buwei_follow
@@ -4273,16 +4498,53 @@ class Frontend:
                 ):
                     phones[0] = "bu4"
                     phones[1] = "wei2"
-                elif word.endswith("为") and len(word) >= 2 and word[:-1] in {"设", "设置", "设定", "指定", "定义", "调整", "改", "调", "定", "记", "称", "作", "成", "视", "转", "换算", "简化", "映射", "解析", "编译", "导出", "升级", "切换", "配置", "默认"}:
+                elif word.endswith("为") and len(word) >= 2 and (
+                    word[:-1] in {"设", "设置", "设定", "指定", "定义", "调整", "改", "调", "定", "记", "称", "作", "成", "视", "转", "写", "表示", "换算", "简化", "映射", "解析", "编译", "导出", "升级", "切换", "配置", "默认"}
+                    or word[:-1].endswith(_wei2_prev_suffix)
+                    or (word[:-1].endswith(_wei2_soft_suffix) and not (following and following.startswith(_wei4_beneficiary)))
+                ):
                     phones[-1] = "wei2"
+                elif word == "一行" and following and (
+                    following.startswith(("人", "前往", "抵达", "莅临", "来访", "访问", "考察", "调研", "出发"))
+                    or (following_pos == "m" and index + 2 < len(words) and words[index + 2][0].startswith("人"))
+                ):
+                    phones[1] = "xing2"
+                elif word.endswith("行") and (word_start + len(word) - 1) not in locked_positions and (
+                    re.fullmatch(r"(?:第[一二三四五六七八九十百千万两几]+行|(?:上|下|前|后|这|那|每|另起)一行|(?:首|尾|末|空|单|双|多|换|整)行)", word)
+                    or (word == "行" and previous and re.fullmatch(r"第[一二三四五六七八九十百千万两几]+", previous))
+                ):
+                    phones[-1] = "hang2"
                 elif index in modal_de:
                     phones[0] = "dei3"
-                elif word == "得" and pos == "ud":
-                    complement = following_pos in {"a", "ad"}
-                    if following in {"很", "太", "再", "非常", "更", "不", "比较"} and index + 2 < len(words):
-                        complement = words[index + 2][1] in {"a", "ad"}
-                    if previous_pos.startswith("v") and complement:
+                elif word == "得" and word_start not in locked_positions and (
+                    pos == "ud"
+                    or (previous_pos.startswith("v") and following and (
+                        following_pos in {"a", "ad", "d", "z"}
+                        or following.startswith(_de_comp_pfx)
+                        or following in {"好", "快", "慢", "多", "少", "高", "低", "对", "错", "稳", "准", "清", "懂", "远", "近", "行", "完", "到", "住", "起", "下", "来", "去"}
+                    ))
+                ):
+                    complement = (
+                        following_pos in {"a", "ad", "z"}
+                        or (following and following.startswith(_de_comp_pfx))
+                        or following in {"好", "快", "慢", "多", "少", "高", "低", "对", "错", "稳", "准", "清", "懂", "远", "近"}
+                    )
+                    if following in {"很", "太", "再", "非常", "更", "不", "没", "比较"} and index + 2 < len(words):
+                        complement = True
+                    if (previous_pos.startswith("v") or previous in _de_verbs) and complement:
                         phones[0] = "de5"
+                elif len(word) == 3 and word[1] == "得" and word[0] in _de_verbs and (word_start + 1) not in locked_positions and word[2] in set("好快慢多少高低对错稳准清懂远近完住行"):
+                    phones[1] = "de5"
+                elif len(word) == 2 and word[1] == "得" and word[0] in _de_verbs and (word_start + 1) not in locked_positions and following and (
+                    following_pos in {"a", "ad", "d", "z"}
+                    or following.startswith(_de_comp_pfx)
+                    or following in {"好", "快", "慢", "多", "少", "高", "低", "对", "错", "稳", "准", "清", "懂", "远", "近"}
+                ):
+                    phones[1] = "de5"
+                elif word == "着" and word_start not in locked_positions and pos in {"uz", "u", "v"} and previous_pos.startswith("v") and (
+                    not following or following[0] not in _zhe_non_part
+                ):
+                    phones[0] = "zhe5"
                 elif word == "长" and previous in {"耗时", "更", "较", "比较"}:
                     phones[0] = "chang2"
                 if index + 1 in modal_de and phones[-1].endswith("3"):
@@ -4330,17 +4592,26 @@ class Frontend:
         text = re.sub(r"(?<=[\u4e00-\u9fff])·(?=[\u4e00-\u9fff])", " ", text)
         text = cn2an.transform(text.replace("–", "，"), "an2cn")
         text = _apply_yue_liang(text)
+        # Preserve colloquial Cantonese aspect particle 吓 (haa5, e.g. 倾吓/睇吓/试吓/提吓/check 吓)
+        # before s2hk would map it to 嚇 (haak3 "scare"); genuine scare words still map to 嚇.
+        text = re.sub(
+            r"(?<![惊恐威恫驚恐威恫])吓(?!亲|親|死|到|坏|壞|唬|人|一跳|倒|呆|傻|哭|跑|走|醒|昏|晕|暈|怕|退|懵)",
+            "\uE002",
+            text,
+        )
         if hasattr(self._cantonese_s2hk, "convert_cantonese_safe"):
             hk = self._cantonese_s2hk.convert_cantonese_safe(text)
         else:
-            keep = set("嘅咗喺佢哋唔冇啲嚟㗎喎啦嘛嘢咩畀俾咁噉睇攞拎搵悭啱仲𠮶𩠌")
+            keep = set("嘅咗喺佢哋唔冇啲嚟㗎喎啦嘛嘢咩畀俾咁噉睇攞拎搵悭啱仲𠮶𩠌\uE002")
             prot = [f"\uE000{ord(c):06X}\uE001" if c in keep else c for c in text]
             hk = re.sub(r"\uE000([0-9A-F]{6})\uE001", lambda m: chr(int(m.group(1), 16)),
                         self._cantonese_s2hk.convert("".join(prot)))
         items = self._cantonese_g2p.get_ipa_list(hk)
         parts = []
         for ch, ipa in items:
-            if ipa is not None:
+            if ch == "\uE002":
+                parts.append("haː⁵")
+            elif ipa is not None:
                 for sub in ipa.split("."):
                     if sub:
                         parts.append(self._normalize_cantonese_ipa(sub))
@@ -4354,6 +4625,10 @@ class Frontend:
                     if mapped in ",.!?;:":
                         parts.append(" ")
         phones = re.sub(r"\s+", " ", "".join(parts)).strip()
+        # Standalone syllabic ŋ⁵ (五/午) is pronounced bilabial m̩⁵ in modern Guangzhou/HK Cantonese;
+        # rendering it as mm⁵ (without touching coda -ŋ⁵ like 两 lœːŋ⁵) prevents duration collapse
+        # and prevents haː⁶ŋ⁵ (下午) from fusing into haːŋ (行).
+        phones = re.sub(r"(?<![a-zɐɔœɛɵː])ŋ⁵", "mm⁵", phones)
         return re.sub(r"\s+([,.!?;:])", r"\1", phones)
 
     def _native(self, text, language):
@@ -4424,7 +4699,9 @@ class Frontend:
             raise ValueError(f"Unsupported Kokoro TRT language: {language}")
         # Normalize Unicode non-breaking/figure hyphens, inline code backticks, and Markdown table pipes outside protected spans.
         def _clean_outside_protected(raw: str, lang: str) -> str:
-            # Unwrap Markdown inline code backticks (`...`) BEFORE protected_spans so URLs/paths inside stay protected while backticks never leak as OOV!
+            # Unwrap Markdown links ([label](https://...)) and inline code backticks (`...`)
+            # BEFORE protected_spans so labels speak naturally and URLs inside never leak '['/']' as OOV!
+            raw = re.sub(r"\[([^\]\n]{1,80})\]\(https?://[^)\s]+\)", r"\1", raw)
             raw = re.sub(r"`([^`\n]+)`", r"\1", raw)
             prot = protected_spans(raw)
             pause = "，" if lang in ("zh", "yue", "ja") else ", "
@@ -4466,6 +4743,8 @@ class Frontend:
                     # Normalize LaTeX exponents ^{...} -> ^(...) (keeping \int_0^{\infty} intact via negative lookbehind on \int/\sum/\prod)
                     inner = re.sub(r"(?<!\\int_0)(?<!\\int_\{0\})\^\{([^{}]+)\}", lambda em: f"^({em.group(1)})", inner)
                     # Replace LaTeX macros (Greek + operators) BEFORE \frac so \frac{\sin(x)}{x} and e^(i\pi) normalize cleanly
+                    if lang in ("zh", "yue") and "\\lim" not in inner:
+                        inner = re.sub(r"\\(?:to|rightarrow)\b", " 趋近于 ", inner)
                     inner = re.sub(r"\\(?!frac\b|sqrt\b|lim\b|sin\b|cos\b|tan\b|log\b|ln\b)([A-Za-z]+)", lambda gm: _LATEX_GREEK.get(gm.group(1), gm.group(1)), inner)
                     inner = re.sub(r"\\(lim|sin|cos|tan|log|ln)\b", r"\1", inner)
                     # Convert \sqrt{...} BEFORE \frac so nested \frac{-b \pm \sqrt{b^2 - 4ac}}{2a} unwraps cleanly!
@@ -4498,8 +4777,17 @@ class Frontend:
                     seg = re.sub(r"([A-Za-z])\u0302", lambda m: f"{m.group(1).upper()}帽", seg)
                     seg = seg.replace("ŷ", "Y帽").replace("Ŷ", "Y帽").replace("ŵ", "W帽").replace("Ŵ", "W帽")
                     # Inner product ⟨u, v⟩, real vector space ℝ^d / ℝ^n, matrix transpose ^T, and prefix logic-not ¬A
-                    seg = re.sub(r"⟨([^⟩,]{1,20}),[ \t]*([^⟩,]{1,20})⟩", r" \1 与 \2 的内积 ", seg)
-                    seg = re.sub(r"ℝ\^([A-Za-z0-9]+)", lambda m: f" {m.group(1)} 维实数空间 ", seg)
+                    def _rep_inner(m, _s=seg):
+                        if re.search(r"内积[ \t]*$", _s[max(0, m.start() - 8):m.start()]):
+                            return f" {m.group(1)} 与 {m.group(2)} "
+                        return f" {m.group(1)} 与 {m.group(2)} 的内积 "
+                    seg = re.sub(r"⟨([^⟩,]{1,20}),[ \t]*([^⟩,]{1,20})⟩", _rep_inner, seg)
+                    def _rep_rspace(m, _s=seg):
+                        dim = m.group(1).upper() if len(m.group(1)) == 1 else m.group(1)
+                        if re.search(r"空间[ \t]*$", _s[max(0, m.start() - 8):m.start()]):
+                            return f" {dim} 维实数 "
+                        return f" {dim} 维实数空间 "
+                    seg = re.sub(r"ℝ\^([A-Za-z0-9]+)", _rep_rspace, seg)
                     seg = re.sub(r"(?<=[A-Za-z0-9)）])\^T(?![A-Za-z0-9_])", "的转置", seg)
                     seg = re.sub(r"¬(?=[A-Za-z(（])", "非 ", seg)
                 elif lang == "en":
@@ -4547,9 +4835,13 @@ class Frontend:
                 # Prose citations like "[1]" / "[2]" (not numeric intervals "[0, 1]") -> drop OOV brackets
                 seg = re.sub(r"\[(\d{1,3})\]", r"\1", seg)
                 seg = re.sub(r"(?m)^[ \t]*#{1,6}[ \t]+", "", seg)
+                seg = re.sub(r"(?<=[,.;:!? \t])#{1,6}[ \t]+(?=[A-Za-z\u4e00-\u9fff])", "", seg)
                 seg = re.sub(r"(?m)^[ \t]*[-*•][ \t]+", "", seg)
                 seg = re.sub(r"\*\*([^*\n]+)\*\*", r"\1", seg)
+                seg = re.sub(r"(?<![A-Za-z0-9_*])\*([A-Za-z\u4e00-\u9fff][^*\n]{0,60}[A-Za-z\u4e00-\u9fff.!?])\*(?![A-Za-z0-9_*])", r"\1", seg)
                 seg = re.sub(r"__([^_\n]+)__", r"\1", seg)
+                if lang in ("zh", "yue"):
+                    seg = re.sub(r"(?<=立方根)[ \t]*∛", "", seg)
                 # Math divergence/conditional pipes inside parens: KL(P || Q), p(y|x), ASCII norms ||x||₂, AND math absolute value |a|, |x - y| BEFORE Markdown table pipes!
                 div_rep = r"(\1 与 \2)" if lang in ("zh", "yue") else r"(\1, \2)"
                 cond_rep = r"(\1 给定 \2)" if lang in ("zh", "yue") else r"(\1 given \2)"
@@ -4632,7 +4924,8 @@ class Frontend:
                      if len(m[0]) >= 2 and any(char.isalnum() for char in m[0])
                      and any(char.isdigit() or char in "+-/.&·" for char in m[0])
                      and (m[0] not in _unit_keys or ("·" in m[0] and not re.search(r"\d[ \t]*$", text[:m.start()])))
-                     and not (re.fullmatch(r"[A-Z]\d", m[0]) and re.match(r"[ \t]*=[ \t]*[A-Za-z0-9(]", text[m.end():]))]
+                     and not (re.fullmatch(r"[A-Z]\d", m[0]) and re.match(r"[ \t]*=[ \t]*[A-Za-z0-9(]", text[m.end():]))
+                     and not (language in ("zh", "yue") and re.fullmatch(r"(?:Q[1-4]|H[12])", m[0]) and re.search(r"(?:19|20)\d{2}[ \t]*年?[ \t]*$", text[:m.start()]))]
             spoken, _ = normalize_notation(text, language, lexical_spans=names)
             # Post-normalization prose cleanup outside protected/dictionary spans (zero OOV on CJK/model '/', snake_case '_', short CLI flags '-r')
             if language in ("zh", "yue"):
@@ -4680,6 +4973,19 @@ class Frontend:
                         return m.group()
                     return "、"
                 spoken = re.sub(r"(?<=[\u4e00-\u9fffA-Za-z0-9])[ \t]*/[ \t]*(?=[\u4e00-\u9fffA-Za-z0-9])", _rep_slash, spoken)
+                plus_prot = (
+                    url_path_prot
+                    + [m.span() for m in dict_matches_post if "+" in m[0]]
+                )
+                def _rep_math_plus(m):
+                    if any(a < m.end() and m.start() < b for a, b in plus_prot):
+                        return m.group()
+                    return " 加 "
+                spoken = re.sub(
+                    r"(?<=[A-Za-z0-9\u4e00-\u9fff)）" + _GREEK_CHARS + r"π])[ \t]*\+[ \t]*(?=[A-Za-z0-9\u4e00-\u9fff(（" + _GREEK_CHARS + r"π])",
+                    _rep_math_plus,
+                    spoken,
+                )
                 post_prot = (
                     protected_spans(spoken)
                     + [m.span() for m in self._dictionary_matches(spoken, language)]
@@ -4693,21 +4999,27 @@ class Frontend:
                     # Residual math root/caret/division/dot/comparison/subtraction in partially parsed formulas
                     seg = re.sub(r"√(?=[A-Za-z0-9(\u4e00-\u9fff])", "根号下 ", seg)
                     def _rep_caret(m):
-                        exp_s = m.group(1)
+                        base_ch = m.group(1)
+                        exp_s = m.group(2)
+                        if exp_s == "-1" and base_ch in (")", "）"):
+                            return f"{base_ch}的逆"
                         if exp_s == "2":
-                            return "的平方"
+                            return f"{base_ch}的平方"
                         if exp_s == "3":
-                            return "的立方"
+                            return f"{base_ch}的立方"
                         if exp_s.lstrip("+-").isdigit():
                             sign = "负" if exp_s.startswith("-") else ""
-                            return f"的{sign}{_integer(int(exp_s.lstrip('+-')), 'zh')}次方"
-                        return f"的 {exp_s.upper()} 次方"
-                    seg = re.sub(r"(?<=[A-Za-z0-9\u4e00-\u9fff)）])\^([+-]?\d+|[A-Za-z])(?![A-Za-z0-9_])", _rep_caret, seg)
+                            return f"{base_ch}的{sign}{_integer(int(exp_s.lstrip('+-')), 'zh')}次方"
+                        return f"{base_ch}的 {exp_s.upper()} 次方"
+                    seg = re.sub(r"([A-Za-z0-9\u4e00-\u9fff)）])\^\(?([+-]?\d+|[A-Za-z])\)?(?![A-Za-z0-9_])", _rep_caret, seg)
                     seg = re.sub(r"[ \t]+/[ \t]+", " 除以 ", seg)
                     seg = re.sub(r"[ \t]+·[ \t]+", " 乘以 ", seg)
                     seg = re.sub(r"[ \t]*<[ \t]*(?=[A-Za-z0-9(\u4e00-\u9fff])", " 小于 ", seg)
                     seg = re.sub(r"[ \t]*>[ \t]*(?=[A-Za-z0-9(\u4e00-\u9fff])", " 大于 ", seg)
                     seg = re.sub(r"(?<=[A-Za-z0-9\u4e00-\u9fff)）])[ \t]+-[ \t]+(?=[A-Za-z0-9\u4e00-\u9fff(（])", " 减 ", seg)
+                    seg = re.sub(r"(?<=[A-Za-z0-9\u4e00-\u9fff)）])[ \t]*-[ \t]*(?=[(（])|(?<=[)）])[ \t]*-[ \t]*(?=[A-Za-z0-9\u4e00-\u9fff(（])", " 减 ", seg)
+                    seg = re.sub(r"(?<=[\u4e00-\u9fff])-(?=[\u4e00-\u9fff])", "到", seg)
+                    seg = re.sub(r"(?<=[A-Za-z0-9\u4e00-\u9fff)）" + _GREEK_CHARS + r"π])[ \t]*\+[ \t]*(?=[A-Za-z0-9\u4e00-\u9fff(（" + _GREEK_CHARS + r"π])", " 加 ", seg)
                     # Code snake_case & formula subscripts ("batch_size", "max_tokens", "top_p", "Y帽_i") -> natural space
                     seg = re.sub(r"(?<=[A-Za-z0-9\u4e00-\u9fff])_(?=[A-Za-z0-9])", " ", seg)
                     # Short CLI flags ("pip install -r") -> clean space (avoid OOV '-')
@@ -4725,18 +5037,39 @@ class Frontend:
                 out_p.append(_clean_post(spoken[last_p:]))
                 spoken = "".join(out_p)
             elif language == "en":
+                _en_url_prot = protected_spans(spoken)
+                _en_dict_matches = list(self._dictionary_matches(spoken, language))
+                _en_slash_prot = _en_url_prot + [m.span() for m in _en_dict_matches if "/" in m[0]]
+                def _rep_en_slash(m):
+                    if any(a < m.end() and m.start() < b for a, b in _en_slash_prot):
+                        return m.group()
+                    return " / "
+                spoken = re.sub(r"(?<=[A-Z0-9])/(?=[A-Z][A-Z0-9])", _rep_en_slash, spoken)
                 post_prot_en = (
                     protected_spans(spoken)
                     + [m.span() for m in self._dictionary_matches(spoken, language)]
                 )
+                _has_en_eq = ("=" in spoken or " equals " in spoken)
+                def _clean_en_post(seg: str) -> str:
+                    seg = re.sub(r"(?<=[A-Za-z0-9])_(?=[A-Za-z0-9])", " ", seg)
+                    # Short CLI flags ("docker compose up -d") -> "dash d" (avoid Misaki ')' artifact!)
+                    seg = re.sub(r"(?<=[ \t])-(?=[A-Za-z](?:\b|(?=[ \t])))", "dash ", seg)
+                    # Probability / function notation left unparsed by conditional "given":
+                    # P(A given B) = P(AB)/P(B) -> P(A given B) = P(A B) divided by P(B)
+                    seg = re.sub(r"\b([PQE])\(([A-Z]{2,3})\)", lambda m: f"{m.group(1)}({' '.join(m.group(2))})", seg)
+                    seg = re.sub(r"(?<=\))[ \t]*=[ \t]*(?=[A-Za-z0-9(])", " equals ", seg)
+                    if _has_en_eq:
+                        seg = re.sub(r"(?<=\))[ \t]*/[ \t]*(?=[A-Za-z0-9(])", " divided by ", seg)
+                        seg = re.sub(r"[ \t]+-[ \t]+(?=[(A-Za-z0-9])", " minus ", seg)
+                    return seg
                 out_e, last_e = [], 0
                 for a, b in sorted(post_prot_en):
                     if b <= last_e:
                         continue
                     a = max(a, last_e)
-                    out_e.extend((re.sub(r"(?<=[A-Za-z0-9])_(?=[A-Za-z0-9])", " ", spoken[last_e:a]), spoken[a:b]))
+                    out_e.extend((_clean_en_post(spoken[last_e:a]), spoken[a:b]))
                     last_e = b
-                out_e.append(re.sub(r"(?<=[A-Za-z0-9])_(?=[A-Za-z0-9])", " ", spoken[last_e:]))
+                out_e.append(_clean_en_post(spoken[last_e:]))
                 spoken = "".join(out_e)
         return text, spoken, language
 
@@ -4872,6 +5205,11 @@ class Frontend:
                     # must NOT be routed through English G2P (which leaks English numbers like "one hundred eighty").
                     if language in ("zh", "yue") and re.search(r"\d", word[0]):
                         seg_ph = " ".join(self.convert(seg, language) for seg in word[0].split("-") if seg)
+                        compounds.append((word.start(), word.end(), seg_ph))
+                    elif language in ("zh", "yue"):
+                        # Keep word boundaries between hyphenated English/brand components
+                        # (e.g. phanthymotus-perception-tts, agent-core) so phonemes never glue together.
+                        seg_ph = " ".join(self.convert(seg, "en") for seg in word[0].split("-") if seg)
                         compounds.append((word.start(), word.end(), seg_ph))
                     else:
                         # Keep the whole English compound in one G2P call.  Splitting
