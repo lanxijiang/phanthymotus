@@ -1545,7 +1545,6 @@ class _TTSNode(Node):
         self._complete_discarded_actions()
         if self._worker_thread and self._worker_thread.is_alive():
             self._worker_thread.join(timeout=3)
-        self._sub_matched_at = None
         self.state = "idle"
         return {"state": "idle"}
 
@@ -1660,7 +1659,7 @@ class _TTSNode(Node):
         try:
             payload = json.loads(msg.data)
             text = payload.get("text", "")
-            reading_language = payload.get("reading_language") or None
+            reading_language = payload.get("reading_language") or payload.get("language") or None
         except Exception:
             text = msg.data.strip()
         if text:
@@ -1763,11 +1762,8 @@ class _TTSNode(Node):
                         now = _time.monotonic()
                         if now < target:
                             _time.sleep(target - now)
-                        elif frame_interval < FRAME_INTERVAL_S:
-                            # Fast benchmark pacing: rebase after a synthesis stall so a
-                            # whole TRT chunk (50+ frames) cannot burst into BEST_EFFORT
-                            # UDP within <1ms and overflow the subscriber's socket buffer.
-                            t0 = now - frames_sent * frame_interval
+                    # No rebase when behind: publishing immediately is the
+                    # catch-up, since the schedule is already ahead of realtime.
                     publish(frame)
 
                 def flush_prebuf() -> None:
@@ -2245,7 +2241,7 @@ class SherpaOnnxTTSPlugin:
                 text,
                 trace_id=args.get('_trace_id', ''),
                 action_id=action_id,
-                reading_language=args.get('reading_language') or None,
+                reading_language=args.get('reading_language') or args.get('language') or None,
             )
             return {"status": "queued", "action_id": action_id, "text": text}
 
@@ -2285,7 +2281,7 @@ class SherpaOnnxTTSPlugin:
             # fields (see the configSchema); both apply without a reload.
             trt = KOKORO_TRT_ENGINES.get(str(self._cfg.get('engine', '')).lower())
             language_key = f"{trt['prefix']}_language" if trt else 'tts_language'
-            language = str(cfg[language_key]) if cfg.get(language_key) else None
+            language = str(cfg.get(language_key) or cfg.get('language') or '') or None
             voicepack_key = f"{trt['prefix']}_voicepack" if trt else None
             voicepack = str(cfg[voicepack_key]) if cfg.get(voicepack_key) else None
 

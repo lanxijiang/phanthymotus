@@ -538,11 +538,7 @@ class KokoroTRTAdapter(TTSAdapter):
         from plugins.kokoro_trt_frontend import LANGUAGES, Frontend
 
         self._benchmark = bool(benchmark)
-        # 10ms frame pacing in benchmark mode (10x realtime, ~320 KB/s) with
-        # stall-rebase in tts.py adds zero TTFT overhead, overlaps 100% with TRT
-        # synthesis (RTF stays at pure TRT speed), and prevents BEST_EFFORT UDP
-        # bursts from overflowing subscriber queues on 800+ char cases.
-        self.frame_interval_s = 0.010 if self._benchmark else PCM_FRAME_S
+        self.frame_interval_s = 0.0 if self._benchmark else PCM_FRAME_S
         self.prebuf_frames = 1 if self._benchmark else 5
         self.reuse_ros_node = self._benchmark
         self.wait_for_audio_subscriber = self._benchmark

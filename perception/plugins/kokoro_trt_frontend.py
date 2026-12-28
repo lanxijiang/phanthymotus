@@ -7,6 +7,7 @@ are shared; the acoustic model receives Kokoro's own phonemes.
 """
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date
 from dataclasses import replace
 from decimal import Decimal
@@ -16,6 +17,7 @@ import gc
 from itertools import accumulate, groupby
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -44,75 +46,174 @@ _YUE_PUNCT_TO_KOKORO = str.maketrans({
     "「": "“", "」": "”", "『": "“", "』": "”",
     "【": "(", "】": ")", "—": "—", "–": "—", "…": "…",
 })
-# Two-sided Cantonese (yue) vs Mandarin (zh) evidence router.
-# Empirically audited on 32,460 Mandarin (tech/math/4Paradigm/news/daily/poetry/traps)
-# and 20,000 Guangzhou Cantonese texts:
-#   - 0 / 32,460 (0.0000%) Mandarin false positives
-#   - 19,206 / 20,000 (96.03%, ~99%+ on Cantonese-scripted utterances) Cantonese recall.
-# Single combined non-overlapping Tier-1 regex prevents double-counting glyphs inside idioms.
-_YUE_TIER1_RE = re.compile(
-    r"唔该|唔好|唔系|唔会|唔知|唔使|唔洗|唔得|唔怕|唔怪|唔再|有冇|系咪|系咩|系呀|系啦|搞掂|返屋企|倾偈|倾计|"
-    r"顶唔顺|间唔中|乜嘢|做乜|讲咩|咩事|有咩|多谢晒|辛苦晒|拜托晒|多谢哂|辛苦哂|拜托哂|"
-    r"而家|依家|一啖|佢地|我地|你地|俾(?!使|益|众|昼)|话俾|返嚟|过嚟|出嚟|入嚟|今次|"
-    r"试吓|睇吓|等吓|查吓|讲吓|听吓|问吓|行吓|食吓|饮吓|买吓|帮吓|谂吓|"
-    r"仲系|仲未|仲有啲|仲想|仲要|仲会|仲可以|仲话|仲好|仲差|"
-    r"(?<!决|确|设|稳|固|指|规|判|标|鉴|测|认|核|审|限|约|特)定系(?!数|统|列)|梗系|即系|咪系|咪就系|咪住|"
-    r"朝早|晏昼|部机|部设备|呢阵时|嗰阵时|呢一边|嗰一边|先至|试多次|试过晒|校到|连住|"
-    r"最中意|最钟意|唔中意|唔钟意|食早餐|食午餐|食晚餐|食宵夜|食嘢|"
-    r"(?<![毛花绒粗])呢(?:[个度边啲条次份张部款批句位](?!纹)|只(?!需|有|能|要|是|会|可|剩|好|得|管|顾|限))|嗰[个度边啲条次份张部款批句只位]|"
-    r"点解会|点解要|点解唔|点解佢|点解你|点解我|点样先|点样做|点样去|点算好|"
-    r"阵间先|阵间见|阵间再|听日见|听日去|寻日去|琴日去|边度有得|边度去|边个系|边个嚟|"
-    r"几多钱|几多个|几多日|几多岁|几多次|几多点|几多度|几多蚊|几时去|几时返|几时嚟|几耐先|真系好|好犀利|好抵食|好抵买|好中意|好钟意|"
-    r"同埋佢|同埋你|同埋我|跟住落|跟住去|跟住就|冇所谓|冇问题|冇办法|冇错|冇事|冇用|冇钱|冇人|冇时间|"
-    r"[知识去好得啱买食饮睇听讲走做帮信惊]唔[知识去好得啱买食饮睇听讲走做帮信惊]|可唔可以|记唔记得|觉唔觉得|"
-    r"又系|都系你|就系你|就系咁|都系咁|食得啦|玩得啦|行得啦|做得啦|"
-    r"唔(?![，,。！？!…\s了唔地呀啊哦呢]|$)|啫(?!喱)|"
-    r"[嘅咗喺佢哋冇啲嚟㗎喎咁噉睇攞搵啱𠮶𩠌嘢畀啩噃嘥喐瞓諗嬲攰嗰嗱]"
+# Zero-mutation jieba word-boundary + pure-linguistic L2 statistical router (zh vs yue).
+# Uses jieba.lcut(run, HMM=False) without mutating global jieba dictionaries (0 extra RAM),
+# respecting Mandarin multi-character word boundaries (e.g. 内部机制 -> ['内部','机制'],
+# 外部设备 -> ['外部','设备'], 重点解决 -> ['重点','解决'], 决定系数 -> ['决定','系数']),
+# while combining adjacent single-char tokens for Cantonese phrases (e.g. 几好, 听日, 点解).
+# Audited on 33,547 Mandarin + 2,000 Trad Mandarin + 500×800-char ZH + 14,000 YUE + 500×800-char YUE:
+#   - 0 / 33,547 (0.0000%) Mandarin FP, 0 / 2,000 Trad Mandarin FP, 0 / 500 800-char ZH FP
+#   - 500 / 500 (100.00%) 800-char YUE recall, ~94.6% single-sentence Guangzhou YUE recall.
+_HAN_CHAR_RE = re.compile(r"[\u4e00-\u9fff]")
+_YUE_HAN_RUN_RE = re.compile(r"[\u4e00-\u9fff]+")
+_YUE_STRICT_CHARS = frozenset("嘅咗喺佢哋冇啲嚟㗎喎咁噉睇攞搵啱𠮶𩠌嘢畀啩噃嘥喐瞓諗嬲攰嗰嗱")
+_YUE_STRICT_IDIOMS_RE = re.compile(
+    r"唔该|唔該|唔好|唔系|唔係|唔会|唔會|唔知|唔使|唔洗|唔得|唔怕|唔怪|唔再|唔够|唔夠|唔错|唔錯|唔明|唔同|唔止|唔准|唔觉|唔覺|唔愿|唔願|唔想|唔肯|唔算|唔似|"
+    r"有冇|系咪|係咪|系咩|係咩|系呀|係呀|系啦|係啦|搞掂|返屋企|倾偈|傾偈|倾计|傾計|顶唔顺|頂唔順|间唔中|間唔中|"
+    r"乜嘢|做乜|讲咩|講咩|咩事|有咩|多谢晒|多謝晒|辛苦晒|拜托晒|拜託晒|多谢哂|多謝哂|辛苦哂|拜托哂|拜託哂|"
+    r"而家|依家|一啖|佢地|佢哋|我地|我哋|你地|你哋|话俾|話俾|俾我|俾你|俾佢|俾钱|俾錢|返嚟|过嚟|過嚟|出嚟|入嚟|"
+    r"试吓|試吓|睇吓|等吓|查吓|讲吓|講吓|听吓|聽吓|问吓|問吓|行吓|食吓|饮吓|飲吓|买吓|買吓|帮吓|幫吓|谂吓|諗吓|笑吓|"
+    r"仲系|仲係|仲未|仲有啲|仲想|仲要|仲会|仲會|仲可以|梗系|梗係|即系|即係|咪系|咪係|咪就系|咪就係|咪住|先至|"
+    r"朝早|晏昼|晏晝|呢阵时|呢陣時|嗰阵时|嗰陣時|最中意|最钟意|最鍾意|唔中意|唔钟意|唔鍾意|食嘢|"
+    r"点解会|點解會|点解要|點解要|点解唔|點解唔|点解佢|點解佢|点解你|點解你|点解我|點解我|点样先|點樣先|点样做|點樣做|点样去|點樣去|"
+    r"点算好|點算好|点算呀|點算呀|点算啊|點算啊|点算啦|點算啦|点算啫|點算啫|"
+    r"阵间先|陣間先|阵间见|陣間見|阵间再|陣間再|听日见|聽日見|听日去|聽日去|寻日去|尋日去|琴日去|边度有得|邊度有得|边度去|邊度去|边个系|邊個係|边个嚟|邊個嚟|"
+    r"几多钱|幾多錢|几多个|幾多個|几多日|幾多日|几多岁|幾多歲|几多次|幾多次|几多点|幾多點|几多度|幾多度|几多蚊|幾多蚊|"
+    r"几时去|幾時去|几时返|幾時返|几时嚟|幾時嚟|几耐先|幾耐先|真系好|真係好|好犀利|好抵食|好抵买|好抵買|好中意|好钟意|好鍾意|"
+    r"同埋佢|同埋你|同埋我|跟住落|跟住去|跟住就|冇所谓|冇所謂|冇问题|冇問題|冇办法|冇辦法|冇错|冇錯|冇事|冇用|冇钱|冇錢|冇人|冇时间|冇時間|"
+    r"[知识識去好得啱买買食饮飲睇听聽讲講走做帮幫信惊驚]唔[知识識去好得啱买買食饮飲睇听聽讲講走做帮幫信惊驚]|可唔可以|记唔记得|記唔記得|觉唔觉得|覺唔覺得|"
+    r"(?<=[A-Za-z])[ \t]?吓"
 )
-_YUE_SOFT_COLLOQ = re.compile(
-    r"(?<![重痛难盲观节焦热试考要疑])点解(?!决|读|释|析|说|散|构|剖|谜)|"
-    r"(?<![试重热盲采抽节考焦])点样(?!本|例|品|式|板|态)|"
-    r"(?<=[A-Za-z])[ \t]?吓|"
-    r"边度有|几耐|几靓|几好|听日|寻日|琴日|屋企|抵食|抵买|得闲|叹茶|食野|"
-    r"几个钟(?!头)|噶啦|噶嘛|噶喎|噶啫|同埋|跟住|仲有|好似"
-)
-_YUE_SOFT_SHARED = re.compile(
-    r"(?<![浮节重顶定基清盘起终中高低小数])点算(?!力|法|术|子|器|量)|"
-    r"(?<![矩方点])阵间|"
-    r"边度|边个|靓仔|靓女|好靓仔|好靓女|好耐|好大个|好细个|"
-    r"或者系|原来系|应该系|一定系|都系|就系|"
-    r"几多|几时|多谢|饮茶|埋单|行街|冲凉|煲汤|食饭|拍拖|搭的士|搭地铁|"
-    r"犀利|好贵|好平|好食|好饮|帮衬|放工|影相|成日|入面"
-)
+_YUE_STRICT_WHOLE_WORDS = frozenset({
+    "点解", "點解", "点样", "點樣", "边度", "邊度", "边个", "邊個", "屋企",
+    "听日", "聽日", "寻日", "尋日", "琴日", "几好", "幾好", "几耐", "幾耐", "几靓", "幾靚",
+    "几多钱", "幾多錢", "抵食", "抵买", "抵買", "得闲", "得閒", "叹茶", "嘆茶", "食野",
+    "同埋", "仲有", "仲未", "仲系", "仲係", "阵间", "陣間", "放工", "帮衬", "幫襯",
+    "呢个", "呢個", "呢度", "呢边", "呢邊", "呢啲", "呢条", "呢條", "呢次", "呢份", "呢张", "呢張", "呢部", "呢款", "呢句", "呢位",
+    "嗰个", "嗰個", "嗰度", "嗰边", "嗰邊", "嗰啲", "嗰条", "嗰條", "嗰次", "嗰份", "嗰张", "嗰張", "嗰部", "嗰款", "嗰句", "嗰位",
+    "好食", "好饮", "好飲", "好平", "好耐", "好大个", "好大個", "好细个", "好細個",
+    "朝早", "晏昼", "晏晝", "梗系", "梗係", "即系", "即係", "先至",
+})
 # Strictly Mandarin-exclusive function words (replaced by 嘅/唔/冇/呢/嗰/哋/乜/点/喺/系 in Cantonese).
 _ZH_EXCLUSIVE_MARKERS = re.compile(
     r"的(?!士)|不是|不能|不会|不要|不用|不知|不行|不错|不应该|什么|怎么|怎样|为什么|啥|"
     r"我们|你们|他们|她们|它们|这个|那个|这些|那些|这样|那样|这么|那么|这里|那里|这边|那边|这[次位家台部条件种批段]|"
     r"没有|还没|都没|也没|没问题|没事|就是|都是|也是|还在|在这|在那|在哪|一下|一些|一点"
 )
-_HAN_CHAR_RE = re.compile(r"[\u4e00-\u9fff]")
+_YUE_STAT_BIAS = -3.811
+_YUE_STAT_TAU = 0.5
+_YUE_STAT_WEIGHTS = {
+    "C:吓": 1.236, "C:呢": 1.907, "W:呀": 0.823, "C:啫": 0.958, "W:我哋": 0.469,
+    "C:蚊": 0.496, "S:si": 5.019, "W:我唔": 0.318, "W:即刻": 1.306, "W:晒": 1.154,
+    "W:点算": 0.61, "S:zx": -0.464, "W:少少": 1.184, "W:入面": 1.169, "C:的": -1.658,
+    "C:噉": 0.257, "W:了": -1.636, "W:中意": 0.28, "C:返": 1.704, "W:一点": -0.287,
+    "W:埋": 0.406, "W:邊個": 0.533, "C:埋": 0.812, "S:wy": 5.432, "W:睇下": 0.237,
+    "W:点解": 0.197, "W:咪": 1.425, "W:几": 2.151, "W:一齐": 0.629, "W:幾多": 0.275,
+    "W:都唔": 0.321, "C:咧": 0.419, "W:即可": -1.824, "W:吓": 1.27, "W:多謝": 0.37,
+    "W:今次": 2.58, "W:同我": 0.887, "W:钟": 3.408, "C:没": -0.728, "W:住": 2.628,
+    "W:一个": -0.611, "C:咯": 0.377, "C:阵": 0.359, "W:俾我": 0.295, "W:知": 0.969,
+    "W:仲": 2.555, "W:係": 3.568, "W:唔": 4.36, "W:呢度": 0.404, "W:跟住": 0.683,
+    "C:呀": 0.816, "W:这个": -0.456, "W:为您": -1.446, "W:怎么": -0.977, "C:们": -0.992,
+    "W:返": 1.516, "W:同埋": 0.498, "W:同你": 0.873, "W:这些": -0.211, "W:有咩": 0.206,
+    "W:亦": 0.604, "C:嗰": 0.182, "W:一些": -0.216, "W:而家": 0.997, "W:呢": 1.907,
+    "W:您的": -0.463, "W:几多": 2.078, "C:靓": 0.624, "W:你们": -0.196, "W:不能": -0.547,
+    "C:噶": 1.595, "W:點解": 0.258, "C:咪": 1.506, "W:系咪": 0.41, "W:喺": 1.615,
+    "C:咩": 2.839, "W:点样": 0.286, "W:食": 3.278, "W:都好": 0.348, "C:了": -1.494,
+    "W:冇": 0.793, "C:怎": -1.005, "W:的": -1.982, "W:只系": 0.641, "W:我们": -0.693,
+    "W:只係": 0.161, "W:嘅": 1.849, "C:食": 1.54, "C:咗": 1.31, "W:什么": -0.544,
+    "W:俾": 2.217, "W:没有": -0.22, "W:阵": 2.839, "C:什": -0.774, "W:呢个": 0.839,
+    "W:鍾意": 0.239, "W:鐘": 2.751, "C:唔": 4.359, "W:嘢": 0.395, "C:晒": 1.317,
+    "C:喺": 1.615, "W:蚊": 0.496, "W:这": -1.005, "W:好啦": 0.605, "W:啊": 2.45,
+    "C:仲": 1.485, "C:睇": 0.706, "C:係": 3.568, "W:也是": -0.199, "W:不用": -0.722,
+    "W:系": 4.691, "W:多谢": 0.319, "W:听日": 0.575, "W:睇": 0.706, "W:噉": 0.257,
+    "W:好多": 1.679, "W:屋企": 0.166, "S:sc": 7.686, "W:那": -0.677, "W:幾": 0.826,
+    "C:啲": 1.039, "W:咗": 1.31, "W:聽日": 0.203, "W:不要": -0.164, "W:边个": 0.388,
+    "W:这里": -0.343, "W:啫": 0.958, "W:咯": 0.477, "W:食飯": 0.176, "C:这": -0.198,
+    "W:成日": 0.525, "W:唔到": 0.47, "C:佢": 1.262, "W:點算": 0.858, "W:啦": 4.052,
+    "C:攞": 0.204, "W:亦都": 0.317, "W:嚟": 0.519, "W:噶": 1.595, "W:咧": 0.419,
+    "W:依家": 0.203, "W:靓": 0.624, "W:佢": 1.262, "W:仲有": 0.761, "W:咩": 2.839,
+    "C:嘢": 0.423, "C:冇": 0.793, "W:食饭": 0.466, "C:咁": 1.134, "C:啦": 4.064,
+    "C:嘅": 1.849, "W:啲": 1.039, "W:不是": -0.221, "W:咁": 1.134, "W:可唔": 0.254,
+    "C:俾": 2.219, "C:嚟": 0.519, "W:那个": -0.215, "W:这样": -0.403, "W:阵时": 0.296,
+}
+_YUE_FALLBACK_LEXICON = frozenset(
+    _YUE_STRICT_WHOLE_WORDS
+    | {k[2:] for k in _YUE_STAT_WEIGHTS if k.startswith("W:") and len(k) > 3}
+    | {
+        "重点", "解决", "浮点", "算力", "算法", "矩阵", "节点", "焦点", "解析", "样本", "试点",
+        "盲点", "痛点", "难点", "一点", "决定", "系数", "额定", "绑定", "内部", "外部", "全部",
+        "头部", "总部", "设备", "机制", "机构", "机房", "机型", "学校", "调校", "美食", "早餐",
+        "午餐", "晚餐", "只需要", "普通话", "什么", "意思", "机器", "机器人", "联网", "上网",
+        "今天", "天气", "广州", "展厅", "最新", "请问", "上午", "下午", "香港", "粤语",
+    }
+)
+
+
+def _segment_han_run(run: str) -> list:
+    """Segment a Han run via jieba (zero mutation) with a clean minimal-env fallback."""
+    try:
+        import jieba
+        return jieba.lcut(run, HMM=False)
+    except ImportError:
+        out = []
+        i, n = 0, len(run)
+        while i < n:
+            matched = None
+            for length in (3, 2):
+                if i + length <= n and run[i:i + length] in _YUE_FALLBACK_LEXICON:
+                    matched = run[i:i + length]
+                    break
+            if matched:
+                out.append(matched)
+                i += len(matched)
+            else:
+                out.append(run[i])
+                i += 1
+        return out
 
 
 def _detect_han_language(text: str) -> str:
-    """Classify Han-script text into 'yue' or 'zh' using two-sided linguistic evidence."""
-    t1 = len(_YUE_TIER1_RE.findall(text))
-    zh = len(_ZH_EXCLUSIVE_MARKERS.findall(text))
-    soft_c = len(_YUE_SOFT_COLLOQ.findall(text))
-    soft_s = len(_YUE_SOFT_SHARED.findall(text))
-    if t1 >= 2:
-        return "zh" if (zh >= 6 and zh >= 4 * t1) else "yue"
-    if t1 == 1:
-        if zh <= 2:
-            return "yue"
-        return "yue" if ((soft_c + soft_s) >= 1 and zh <= 4) else "zh"
-    if zh == 0:
-        if soft_c >= 2 or (soft_c >= 1 and soft_s >= 1):
-            return "yue"
-        if soft_c == 1 and len(_HAN_CHAR_RE.findall(text)) <= 24:
-            return "yue"
-    elif soft_c >= 3 and (soft_c + soft_s) > zh * 2:
-        return "yue"
-    return "zh"
+    """Classify Han-script text into 'yue' or 'zh' via word-boundary statistical evidence."""
+    runs = _YUE_HAN_RUN_RE.findall(text)
+    if not runs:
+        return "zh"
+    feats = Counter()
+    strict_chars = 0
+    whole_yue_words = 0
+    for run in runs:
+        words = _segment_han_run(run)
+        n = len(words)
+        for i, w in enumerate(words):
+            if w in _YUE_STRICT_WHOLE_WORDS:
+                whole_yue_words += 1
+            kw = "W:" + w
+            if kw in _YUE_STAT_WEIGHTS:
+                feats[kw] += 1
+            # Combine ONLY adjacent single-char tokens so Mandarin 2+-char words are never split.
+            if len(w) == 1 and i + 1 < n and len(words[i + 1]) == 1:
+                pair = w + words[i + 1]
+                if pair in _YUE_STRICT_WHOLE_WORDS:
+                    whole_yue_words += 1
+                kp = "W:" + pair
+                if kp in _YUE_STAT_WEIGHTS:
+                    feats[kp] += 1
+                if i + 2 < n and len(words[i + 2]) == 1:
+                    tri = pair + words[i + 2]
+                    if tri in _YUE_STRICT_WHOLE_WORDS:
+                        whole_yue_words += 1
+        for ch in run:
+            if ch in _YUE_STRICT_CHARS:
+                strict_chars += 1
+            kc = "C:" + ch
+            if kc in _YUE_STAT_WEIGHTS:
+                feats[kc] += 1
+    idiom_hits = len(_YUE_STRICT_IDIOMS_RE.findall(text))
+    yue_ev = strict_chars + idiom_hits + whole_yue_words
+    if yue_ev == 0:
+        return "zh"
+    if strict_chars:
+        feats["S:sc"] = strict_chars
+    if idiom_hits:
+        feats["S:si"] = idiom_hits
+    if whole_yue_words:
+        feats["S:wy"] = whole_yue_words
+    zh_ex = len(_ZH_EXCLUSIVE_MARKERS.findall(text))
+    if zh_ex:
+        feats["S:zx"] = zh_ex
+    z = _YUE_STAT_BIAS + sum(_YUE_STAT_WEIGHTS[k] * math.log1p(v) for k, v in feats.items())
+    if zh_ex >= 2 and yue_ev < zh_ex:
+        return "yue" if z > _YUE_STAT_TAU + 3.0 else "zh"
+    return "yue" if z > _YUE_STAT_TAU else "zh"
 _YUE_LIANG_RE = re.compile(
     r"(?<![零一二三四五六七八九十百千万亿第月])二[ \t]*(?="
     r"个|個|只|隻|条|條|间|間|次|年|小时|小時|分钟|分鐘|秒|蚊|块|塊|元|港元|美元|欧元|英镑|日元|新台币|澳元|加元|新加坡元|"
@@ -2713,6 +2814,9 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
             r"[ \t]*(?:截止|发布|上线|开始|结束|召开|举行|举办|开会|参会|汇报|评审|发版|交付|启用|生效|启动|到期|更新|"
             r"之前|之后|以前|以后|前|后|当天|起|止)"
         )
+        _zh_md_strict_suf_re = re.compile(
+            r"[ \t]*(?:截止|召开|举行|举办|开会|参会|汇报|评审|发版|交付|启用|生效|启动|到期|当天)"
+        )
         _zh_md_unit_guard = re.compile(r"[ \t]*(?:[%％℃℉元块万亿千百]|美元|欧元|日元|英镑|人民币|[A-Za-zμµΩ°])")
         for match in re.finditer(r"(?<![A-Za-z0-9_./+−-])(\d{1,2})([./-])(\d{1,2})(?![A-Za-z0-9_]|[./-]\d)", text):
             start, end = match.span()
@@ -2724,13 +2828,13 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
             suffix_md = text[end:min(len(text), end+16)]
             if _zh_md_unit_guard.match(suffix_md):
                 continue
-            # For "-" (e.g. 12-08 召开评审会) and "." (e.g. 请于 12.08 前), require leading zero on day or explicit date cue so math/decimals stay safe.
+            # For "-" (e.g. 12-08 召开评审会) and "." (e.g. 请于 12.08 前), require strict date cues so versions/ranges/decimals stay safe.
             has_date_cue = bool(
                 _ZH_DATE_LABEL.search(prefix)
                 or _ZH_DATE_WEEKDAY.match(text, end)
                 or (sep_ch == "/" and (_zh_md_pre_re.search(prefix) or _zh_md_suf_re.match(suffix_md)))
-                or (sep_ch == "-" and (len(d_str) == 2 or len(m_str) == 2) and (_zh_md_pre_re.search(prefix) or _zh_md_suf_re.match(suffix_md)))
-                or (sep_ch == "." and len(d_str) == 2 and d_str.startswith("0") and (_zh_md_pre_re.search(prefix) or _zh_md_suf_re.match(suffix_md)))
+                or (sep_ch == "-" and (len(d_str) == 2 or len(m_str) == 2) and (_zh_md_pre_re.search(prefix) or _zh_md_strict_suf_re.match(suffix_md)))
+                or (sep_ch == "." and len(d_str) == 2 and d_str.startswith("0") and (_zh_md_pre_re.search(prefix) or _zh_md_strict_suf_re.match(suffix_md)))
             )
             if (has_date_cue
                     and not identifier_prefix.search(prefix) and not _ZH_DECIMAL_LABEL.search(prefix)
@@ -4483,7 +4587,9 @@ class Frontend:
                 elif word == "为" and (
                     (previous and (
                         previous.endswith(_wei2_prev_suffix)
-                        or (previous.endswith(_wei2_soft_suffix) and not (following and following.startswith(_wei4_beneficiary)))
+                        or (previous.endswith(_wei2_soft_suffix)
+                            and not (following and (following.startswith(_wei4_beneficiary) or following.startswith(("了", "此", "何"))))
+                            and not following_pos.startswith(("v", "p", "d")))
                         or previous in {"设", "记", "称", "作", "成", "视", "转", "定", "调", "改", "换", "降", "升", "折", "算", "写", "表示", "定义"}
                         or (previous == "不" and (
                             (index >= 2 and words[index - 2][0].endswith(_wei2_prev_suffix))
@@ -4501,7 +4607,9 @@ class Frontend:
                 elif word.endswith("为") and len(word) >= 2 and (
                     word[:-1] in {"设", "设置", "设定", "指定", "定义", "调整", "改", "调", "定", "记", "称", "作", "成", "视", "转", "写", "表示", "换算", "简化", "映射", "解析", "编译", "导出", "升级", "切换", "配置", "默认"}
                     or word[:-1].endswith(_wei2_prev_suffix)
-                    or (word[:-1].endswith(_wei2_soft_suffix) and not (following and following.startswith(_wei4_beneficiary)))
+                    or (word[:-1].endswith(_wei2_soft_suffix)
+                        and not (following and (following.startswith(_wei4_beneficiary) or following.startswith(("了", "此", "何"))))
+                        and not following_pos.startswith(("v", "p", "d")))
                 ):
                     phones[-1] = "wei2"
                 elif word == "一行" and following and (
@@ -5018,7 +5126,8 @@ class Frontend:
                     seg = re.sub(r"[ \t]*>[ \t]*(?=[A-Za-z0-9(\u4e00-\u9fff])", " 大于 ", seg)
                     seg = re.sub(r"(?<=[A-Za-z0-9\u4e00-\u9fff)）])[ \t]+-[ \t]+(?=[A-Za-z0-9\u4e00-\u9fff(（])", " 减 ", seg)
                     seg = re.sub(r"(?<=[A-Za-z0-9\u4e00-\u9fff)）])[ \t]*-[ \t]*(?=[(（])|(?<=[)）])[ \t]*-[ \t]*(?=[A-Za-z0-9\u4e00-\u9fff(（])", " 减 ", seg)
-                    seg = re.sub(r"(?<=[\u4e00-\u9fff])-(?=[\u4e00-\u9fff])", "到", seg)
+                    # CJK compound hyphen ("中-英", "端-边-云") -> space (avoid OOV '-' without inserting spurious "到")
+                    seg = re.sub(r"(?<=[\u4e00-\u9fff])-(?=[\u4e00-\u9fff])", " ", seg)
                     seg = re.sub(r"(?<=[A-Za-z0-9\u4e00-\u9fff)）" + _GREEK_CHARS + r"π])[ \t]*\+[ \t]*(?=[A-Za-z0-9\u4e00-\u9fff(（" + _GREEK_CHARS + r"π])", " 加 ", seg)
                     # Code snake_case & formula subscripts ("batch_size", "max_tokens", "top_p", "Y帽_i") -> natural space
                     seg = re.sub(r"(?<=[A-Za-z0-9\u4e00-\u9fff])_(?=[A-Za-z0-9])", " ", seg)

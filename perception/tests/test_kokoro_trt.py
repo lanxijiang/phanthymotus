@@ -590,13 +590,51 @@ def test_phoneme_chunks_splits_long_unpunctuated_cantonese_at_tone_boundaries():
 
 
 def test_cantonese_han_routing_guards_mandarin_false_positives():
-    """Mandarin sentences with 呢只需要 / 决定系数 must stay zh; genuine Cantonese routes yue."""
+    """Word-boundary statistical router keeps Mandarin compounds zh while routing Cantonese yue."""
     from plugins.kokoro_trt_frontend import _detect_han_language
 
-    assert _detect_han_language("平时上网呢只需要一台路由器就够了。") == "zh"
-    assert _detect_han_language("回归模型的决定系数达到零点九八。") == "zh"
-    assert _detect_han_language("请问你系想上午定系下午嚟？梗系上午好啲啦！") == "yue"
-    assert _detect_han_language("今日我哋喺广州展厅睇吓最新嘅具身机器人。") == "yue"
+    for zh_text in (
+        "平时上网呢只需要一台路由器就够了。",
+        "回归模型的决定系数达到零点九八。",
+        "外部设备连接成功，请检查电源。",
+        "全部设备已上线运行。",
+        "内部机制需要进一步优化。",
+        "头部机构与头部机器人厂商达成合作。",
+        "总部机房温度保持在二十二度。",
+        "从学校到机场大约需要四十分钟。",
+        "把参数调校到最佳状态。",
+        "这是一家主打美食早餐的连锁店。",
+        "好似春风吹过江南大地。",
+        "请问香港的粤语唔该在普通话里是什么意思？",
+        "重点解决节点解析与焦点问题。",
+        "浮点算力达到一百，矩阵间延迟低于两毫秒。",
+        "你帮我点算一下库存数量。",
+        "这篇评论角度非常犀利。",
+        "这件衣服好贵呀！",
+        "问君能有几多愁，恰似一江春水向东流。",
+        "明月几时有，把酒问青天。",
+    ):
+        assert _detect_han_language(zh_text) == "zh", zh_text
+
+    for yue_text in (
+        "唔该晒！",
+        "几多钱呀？",
+        "今日天气几好，听日去饮茶。",
+        "请问你系想上午定系下午嚟？梗系上午好啲啦！",
+        "部机喺 Jetson Orin 跑 4K@60fps 好顺。",
+        "可唔可以帮我 check 吓呢个 bug？",
+        "今日我哋喺广州展厅睇吓最新嘅具身机器人。",
+        "真系唔知点算好，你帮我睇吓啦。",
+    ):
+        assert _detect_han_language(yue_text) == "yue", yue_text
+
+
+def test_explicit_language_alias_in_config_and_speak(_female):
+    """Explicit language alias routes cleanly without leaking kokoro-multi's tts_language."""
+    plugin, holder = _female
+    res = plugin.dispatch("tts", {"action": "config", "language": "yue", "tts_language": "en-us"})
+    assert res["rebuilt"] is False
+    assert holder["adapter"].languages == ["yue"]
 
 
 def test_english_named_date_percent_range_and_parenthesized_inequality(monkeypatch):
