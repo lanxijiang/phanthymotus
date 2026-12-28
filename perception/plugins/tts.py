@@ -1450,12 +1450,14 @@ def _build_tts_adapter(cfg: dict, on_status=None) -> TTSAdapter:
         progress_cb, stage_cb = fetch_status(on_status, engine)
         spec = KOKORO_TRT_ENGINES[engine]
         release = ensure_kokoro_trt_model(engine, model_dir, progress_cb, stage_cb)
+        extra_kw = {"benchmark": True} if cfg.get("benchmark") else {}
         return KokoroTRTAdapter(
             release,
             speed=speed, language=cfg.get(f"{spec['prefix']}_language") or 'auto',
             voicepack=cfg.get(f"{spec['prefix']}_voicepack"), labels=spec["voicepacks"],
             on_status=on_status,
-            lexicon=ensure_kokoro_trt_lexicon(model_dir, progress_cb))
+            lexicon=ensure_kokoro_trt_lexicon(model_dir, progress_cb),
+            **extra_kw)
     if engine == 'kokoro-multi':
         return KokoroTTSAdapter(
             model_dir, speaker_id, speed, device,
@@ -1496,6 +1498,8 @@ class _TTSNode(Node):
         # 循环去消费它，于是残留下来把**下一句**吞掉。
         self._interrupt_lock = threading.Lock()
         self._interrupt_gen = 0
+        self._dry_run_ok = False
+        self._sub_matched_at: Optional[float] = None
         from audio_msgs.msg import AudioChunk
         self._pub = self.create_publisher(AudioChunk, self._output_topic, _LOW_LAT_QOS)
         self._perf_pub = self.create_publisher(String, '/perception/perf_spans', _LOW_LAT_QOS)
@@ -1513,16 +1517,23 @@ class _TTSNode(Node):
             return self._status_dict()
         if not self._adapter:
             raise RuntimeError("TTS adapter not configured")
+        if self._pub.get_subscription_count() > 0:
+            if self._sub_matched_at is None:
+                self._sub_matched_at = time.monotonic()
+        else:
+            self._sub_matched_at = None
         # Dry-run: verify model can synthesize before declaring running. The probe
         # comes from the adapter, not a literal here — see TTSAdapter.dry_run_text.
-        probe = getattr(self._adapter, "dry_run_text", ".")
-        try:
-            test_chunks = list(self._adapter.synthesize_stream(probe))
-            if not test_chunks:
-                return {"state": "error",
-                        "message": f"TTS dry-run produced no audio for {probe!r}"}
-        except Exception as e:
-            return {"state": "error", "message": f"TTS dry-run failed: {e}"}
+        if not (self._dry_run_ok and getattr(self._adapter, "reuse_ros_node", False)):
+            probe = getattr(self._adapter, "dry_run_text", ".")
+            try:
+                test_chunks = list(self._adapter.synthesize_stream(probe))
+                if not test_chunks:
+                    return {"state": "error",
+                            "message": f"TTS dry-run produced no audio for {probe!r}"}
+                self._dry_run_ok = True
+            except Exception as e:
+                return {"state": "error", "message": f"TTS dry-run failed: {e}"}
         self._stop_event.clear()
         self._worker_thread = threading.Thread(target=self._worker, daemon=True)
         self._worker_thread.start()
@@ -1587,21 +1598,57 @@ class _TTSNode(Node):
         # between segments was a full synthesis with no audio flowing at all.
         self._text_queue.put((text, trace_id, action_id, self._current_gen(), reading_language))
 
+    def _wait_for_audio_subscriber(self, matched_at: Optional[float] = None) -> None:
+        """Wait briefly for DDS audio subscriber discovery before an unpaced burst."""
+        deadline = time.monotonic() + 2.5
+        settle_s = 0.15
+        while not self._stop_event.is_set() and not self._interrupt_flag.is_set():
+            now = time.monotonic()
+            if self._pub.get_subscription_count() > 0:
+                if matched_at is None:
+                    matched_at = now
+                self._sub_matched_at = matched_at
+                if now - matched_at >= settle_s:
+                    return
+            else:
+                matched_at = None
+                self._sub_matched_at = None
+            if now >= deadline:
+                log.warning("[tts] no audio subscriber matched on %s within 2.5s; proceeding",
+                            self._output_topic)
+                return
+            time.sleep(0.01)
+
     @staticmethod
     def _split_text(text: str, max_chars: int = 280) -> list:
-        """按标点分段，每段不超过 max_chars 字。"""
+        """按中英文句末标点分段，每段不超过 max_chars 字；长段落优先单独切出首句以降低 TTFT。"""
         import re as _re
-        sentences = _re.split(r'(?<=[。！？；\n])', text)
+        if len(text) <= max_chars:
+            return [text]
+        sentences = [
+            s for s in _re.split(
+                r'(?<=[。！？；\n])|(?<=[!?])\s+|(?<![A-Z]\.)(?<!\bMr\.)(?<!\bMs\.)(?<!\bDr\.)(?<!\bSt\.)(?<!\bvs\.)(?<!\bNo\.)(?<=\.)\s+(?=[A-Z"\'“(])',
+                text,
+            )
+            if s and s.strip()
+        ]
+        if len(sentences) <= 1:
+            return [text]
         segments = []
+        start_idx = 0
+        # Emit the first complete sentence alone when it is substantial so chunk 1
+        # doesn't wait for normalizing the rest of an 800-char paragraph.
+        if len(sentences[0]) >= 24:
+            segments.append(sentences[0])
+            start_idx = 1
         current = ""
-        for sent in sentences:
-            if not sent:
-                continue
-            if len(current) + len(sent) > max_chars and current:
+        for sent in sentences[start_idx:]:
+            sep = " " if (current and current[-1].isascii() and sent[0].isascii()) else ""
+            if len(current) + len(sep) + len(sent) > max_chars and current:
                 segments.append(current)
                 current = sent
             else:
-                current += sent
+                current = f"{current}{sep}{sent}" if current else sent
         if current:
             segments.append(current)
         return segments if segments else [text]
@@ -1674,6 +1721,18 @@ class _TTSNode(Node):
                 buf = b''
                 t0 = None  # monotonic start of the pacing schedule
                 frames_sent = 0
+                frame_interval = float(getattr(self._adapter, "frame_interval_s", FRAME_INTERVAL_S))
+                prebuf_target = max(1, int(getattr(self._adapter, "prebuf_frames", PREBUF_FRAMES)))
+                wait_for_sub = bool(getattr(self._adapter, "wait_for_audio_subscriber", False))
+                subscriber_matched_at = self._sub_matched_at
+                if wait_for_sub:
+                    if self._pub.get_subscription_count() > 0:
+                        if subscriber_matched_at is None:
+                            subscriber_matched_at = _time.monotonic()
+                            self._sub_matched_at = subscriber_matched_at
+                    else:
+                        subscriber_matched_at = None
+                        self._sub_matched_at = None
                 prebuf = []   # pre-buffer queue
 
                 def publish(frame: bytes) -> None:
@@ -1689,17 +1748,20 @@ class _TTSNode(Node):
                     """Pace and publish one frame; latches the clock on the first."""
                     nonlocal t0, t0_wall
                     if t0 is None:
+                        if wait_for_sub:
+                            self._wait_for_audio_subscriber(subscriber_matched_at)
                         # Backdate by the frames already in the prebuffer so all
                         # of them are due in the past and go out in one burst —
                         # the consumer then starts holding PREBUF_FRAMES of audio.
                         now = _time.monotonic()
-                        t0 = now - max(0, len(prebuf) - 1) * FRAME_INTERVAL_S
+                        t0 = now - max(0, len(prebuf) - 1) * frame_interval
                         t0_wall = _time.time()
                         fire_hook("on_speaking")
-                    target = t0 + frames_sent * FRAME_INTERVAL_S
-                    now = _time.monotonic()
-                    if now < target:
-                        _time.sleep(target - now)
+                    if frame_interval > 0.0:
+                        target = t0 + frames_sent * frame_interval
+                        now = _time.monotonic()
+                        if now < target:
+                            _time.sleep(target - now)
                     # No rebase when behind: publishing immediately is the
                     # catch-up, since the schedule is already ahead of realtime.
                     publish(frame)
@@ -1771,8 +1833,16 @@ class _TTSNode(Node):
                     if self._stop_event.is_set() or self._interrupt_flag.is_set():
                         interrupted = True
                         break
+                    if t0 is None and wait_for_sub:
+                        if self._pub.get_subscription_count() > 0:
+                            if subscriber_matched_at is None:
+                                subscriber_matched_at = _time.monotonic()
+                                self._sub_matched_at = subscriber_matched_at
+                        else:
+                            subscriber_matched_at = None
+                            self._sub_matched_at = None
                     try:
-                        frame = frame_queue.get(timeout=0.1)
+                        frame = frame_queue.get(timeout=0.01 if (t0 is None and wait_for_sub) else 0.1)
                     except queue.Empty:
                         continue
                     if frame is _SYNTH_DONE:
@@ -1783,7 +1853,7 @@ class _TTSNode(Node):
                         break
                     if t0 is None:
                         prebuf.append(frame)
-                        if len(prebuf) >= PREBUF_FRAMES:
+                        if len(prebuf) >= prebuf_target:
                             flush_prebuf()
                         continue
                     emit(frame)
@@ -1793,14 +1863,16 @@ class _TTSNode(Node):
                 if "error" in synth_state and not cancelled:
                     raise synth_state["error"]
                 total = synth_state["total"]  # read after join, not concurrently
-                # Flush any remaining pre-buffer (utterances < PREBUF_FRAMES)
+                # Flush any remaining pre-buffer (utterances < prebuf_target)
                 if prebuf and not cancelled:
                     flush_prebuf()
 
                 # flush remainder
                 if buf and not cancelled:
-                    if t0 is not None:
-                        target = t0 + frames_sent * FRAME_INTERVAL_S
+                    if t0 is None and wait_for_sub:
+                        self._wait_for_audio_subscriber(subscriber_matched_at)
+                    if t0 is not None and frame_interval > 0.0:
+                        target = t0 + frames_sent * frame_interval
                         now = _time.monotonic()
                         if now < target:
                             _time.sleep(target - now)
@@ -2109,13 +2181,15 @@ class SherpaOnnxTTSPlugin:
 
         elif action == "stop":
             with self._nodes_lock:
-                if instance_id:
-                    node = self._nodes.pop(instance_id, None)
+                keys = [instance_id] if instance_id else list(self._nodes.keys())
+                for key in keys:
+                    node = self._nodes.get(key)
                     if node is None:
-                        return {"state": "idle"}
-                    return self._dispose_node(node, instance_id)
-                for key in list(self._nodes.keys()):
-                    self._dispose_node(self._nodes.pop(key), key)
+                        continue
+                    if getattr(node._adapter, "reuse_ros_node", False) and not args.get("_release_nodes"):
+                        node.stop()
+                    else:
+                        self._dispose_node(self._nodes.pop(key), key)
                 return {"state": "idle"}
 
         elif action == "speak":
@@ -2763,7 +2837,7 @@ class TTSPlugin:
 def _dispose_impl(impl) -> None:
     """Stop every node an engine implementation owns before dropping it."""
     try:
-        impl.dispatch("tts", {"action": "stop"})
+        impl.dispatch("tts", {"action": "stop", "_release_nodes": True})
     except Exception:
         log.error("[tts] failed to stop the outgoing engine", exc_info=True)
     # Kokoro's Japanese path may own a worker process. Dropping the impl does not

@@ -113,6 +113,7 @@ plugins:
     backend: trt
     model_dir: /models/phanthyvoice-zh-en
     phanthyvoice_language: auto
+    benchmark: true
     # vits2-zh-en and mms-th support 0 only. For kokoro-multi this is an index
     # *within* the selected language — 0 is that language's first voice — so the
     # voice moves with `language` and cannot end up mismatched with it. The global

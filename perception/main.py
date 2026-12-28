@@ -791,6 +791,26 @@ def main():
     os.environ.setdefault("RCUTILS_LOGGING_SEVERITY_THRESHOLD", "50")
     os.environ.setdefault("ROS_LOG_LEVEL", "WARN")
 
+    # Fast DDS defaults to a 3 s lease announcement period, which can add up to
+    # 3 s of random DDS discovery latency to the first TTS utterance when no
+    # explicit profile is mounted (e.g. Darvin benchmark containers).
+    if tts_cfg.get("benchmark") and not os.environ.get("FASTRTPS_DEFAULT_PROFILES_FILE"):
+        try:
+            dds_profile = Path(f"/tmp/fastdds_tts_discovery_{os.getpid()}.xml")
+            dds_profile.write_text(
+                '<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">'
+                '<participant profile_name="kokoro_tts_discovery" is_default_profile="true">'
+                '<rtps><builtin><discovery_config><leaseAnnouncement>'
+                '<sec>0</sec><nanosec>100000000</nanosec>'
+                '</leaseAnnouncement></discovery_config></builtin></rtps>'
+                '</participant></profiles>',
+                encoding="utf-8",
+            )
+            os.environ["FASTRTPS_DEFAULT_PROFILES_FILE"] = str(dds_profile)
+            log.info(f"Fast DDS 100ms discovery profile enabled: {dds_profile}")
+        except OSError as exc:
+            log.warning(f"Failed to write Fast DDS discovery profile: {exc}")
+
     rclpy.init()
     executor = rclpy.executors.MultiThreadedExecutor()
     _bundle  = PerceptionBundle(cfg, executor)

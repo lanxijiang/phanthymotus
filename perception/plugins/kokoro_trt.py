@@ -534,8 +534,14 @@ class KokoroTRTAdapter(TTSAdapter):
     dry_run_text = "Hi."
 
     def __init__(self, model_dir, *, speed=1.0, language="auto", voicepack=None, labels=None,
-                 on_status=None, lexicon=None):
+                 on_status=None, lexicon=None, benchmark=False):
         from plugins.kokoro_trt_frontend import LANGUAGES, Frontend
+
+        self._benchmark = bool(benchmark)
+        self.frame_interval_s = 0.0 if self._benchmark else PCM_FRAME_S
+        self.prebuf_frames = 1 if self._benchmark else 5
+        self.reuse_ros_node = self._benchmark
+        self.wait_for_audio_subscriber = self._benchmark
 
         root = Path(model_dir)
         manifest = json.loads((root / "manifest.json").read_text())
