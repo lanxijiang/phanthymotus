@@ -603,7 +603,18 @@ class KokoroTRTAdapter(TTSAdapter):
         with self._state_lock:
             self._voicepack = slug
 
-    def _resolve_language(self, text, active_language=None):
+    def resolve_han_language(self, text):
+        """Resolve utterance-level 'zh' vs 'yue' on full text before segment splitting."""
+        with self._state_lock:
+            active_language = self._language
+        if active_language != "auto":
+            return None
+        if "zh" not in self.LANGUAGES or "yue" not in self.LANGUAGES:
+            return None
+        detect = getattr(self._frontend, "detect_han_language", None)
+        return detect(text) if detect is not None else None
+
+    def _resolve_language(self, text, active_language=None, han_language_hint=None):
         if active_language is None:
             with self._state_lock:
                 active_language = self._language
@@ -614,6 +625,8 @@ class KokoroTRTAdapter(TTSAdapter):
                 raise ValueError(f"language must be auto or one of {', '.join(self.LANGUAGES)}")
             return active_language
         language = self._frontend.language_evidence(text)
+        if language in ("zh", "yue") and han_language_hint in ("zh", "yue"):
+            language = han_language_hint
         if language is None:
             # Digits, symbols: nothing to tell; keep reading like the last utterance.
             with self._state_lock:
@@ -627,10 +640,11 @@ class KokoroTRTAdapter(TTSAdapter):
                 language = self.LANGUAGES[0]
         return language
 
-    def synthesize(self, text, *, language_override=None):
-        return b"".join(self.synthesize_stream(text, language_override=language_override))
+    def synthesize(self, text, *, language_override=None, han_language_hint=None):
+        return b"".join(self.synthesize_stream(
+            text, language_override=language_override, han_language_hint=han_language_hint))
 
-    def synthesize_stream(self, text, *, language_override=None):
+    def synthesize_stream(self, text, *, language_override=None, han_language_hint=None):
         from plugins.kokoro_trt_frontend import protected_spans
 
         started = monotonic()
@@ -654,7 +668,8 @@ class KokoroTRTAdapter(TTSAdapter):
             speed_val = self._speed
             voicepack_slug = self._voicepack
             style = self._styles[voicepack_slug]
-        language = self._resolve_language(text, active_language=active_language)
+        language = self._resolve_language(
+            text, active_language=active_language, han_language_hint=han_language_hint)
         speed = np.array([speed_val], dtype=np.float32)
         groups = (self._frontend.bilingual_sentence_groups(text, language)
                   if active_language == "auto" and language in ("zh", "yue", "en")

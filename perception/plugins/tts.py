@@ -1804,11 +1804,17 @@ class _TTSNode(Node):
                     pending = b''
                     try:
                         use_override = bool(_reading_language) and hasattr(self._adapter, "_resolve_language")
+                        han_hint = None
+                        if (not use_override and len(segments) > 1
+                                and hasattr(self._adapter, "resolve_han_language")):
+                            han_hint = self._adapter.resolve_han_language(text)
                         for seg in segments:
-                            stream = (
-                                self._adapter.synthesize_stream(seg, language_override=_reading_language)
-                                if use_override else self._adapter.synthesize_stream(seg)
-                            )
+                            if use_override:
+                                stream = self._adapter.synthesize_stream(seg, language_override=_reading_language)
+                            elif han_hint:
+                                stream = self._adapter.synthesize_stream(seg, han_language_hint=han_hint)
+                            else:
+                                stream = self._adapter.synthesize_stream(seg)
                             for raw_chunk in stream:
                                 pending += raw_chunk
                                 synth_state["total"] += len(raw_chunk)
