@@ -179,12 +179,17 @@ def _malloc_trim() -> None:
 
 @contextmanager
 def _trt_load_lock(model_dir: Path):
-    """Serialize TensorRT plan deserialization across concurrent containers sharing /models."""
+    """Serialize TensorRT plan deserialization across concurrent containers.
+
+    Prefer `/dev/shm` so `--ipc=host` multi-instance deployments (e.g. Darvin
+    running tts-0/1/2 without a shared `/models` mount) serialize cleanly too.
+    """
     if fcntl is None:
         yield
         return
     lock_file = None
-    for candidate in (Path(model_dir) / ".trt_load.lock",
+    for candidate in (Path("/dev/shm/kokoro_trt_load.lock"),
+                      Path(model_dir) / ".trt_load.lock",
                       Path(tempfile.gettempdir()) / "kokoro_trt_load.lock"):
         try:
             lock_file = open(candidate, "a+")
