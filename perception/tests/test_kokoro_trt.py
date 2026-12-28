@@ -30,7 +30,7 @@ def test_both_engines_are_selectable_and_declare_their_languages():
     for engine in TRT_ENGINES:
         assert engine in props["tts_engine"]["enum"]
         assert engine in tts.TTS_ENGINES
-    assert tts.ENGINE_LANGUAGES["phanthyvoice-zh-en"] == ("zh", "en")
+    assert tts.ENGINE_LANGUAGES["phanthyvoice-zh-en"] == ("zh", "en", "yue")
     assert set(tts.ENGINE_LANGUAGES["phanthyvoice-multi"]) == {
         "zh", "en", "ja", "ru", "de", "fr", "es", "th"}
 
@@ -49,7 +49,7 @@ def test_each_engine_shows_only_its_own_languages_and_voicepacks():
             assert field["x-show-when"] == {"tts_engine": engine}
         assert {spec["prefix"] + "_language", spec["prefix"] + "_voicepack"} <= set(tts.SHARED_CONFIG_KEYS), \
             "a switch would drop the selection"
-    assert props["phanthyvoice_language"]["enum"] == ["auto", "zh", "en"]
+    assert props["phanthyvoice_language"]["enum"] == ["auto", "zh", "en", "yue"]
     # A voicepack is the voice; a second voice selector on the card would only conflict.
     assert props["speaker_id"]["x-hide-when"] == {"tts_engine": TRT_ENGINES}
     assert "phanthyvoice-multi" not in props["device"]["x-show-when"]["tts_engine"]
@@ -143,7 +143,7 @@ def test_the_lexicon_lands_beside_the_release_never_inside_it(monkeypatch, tmp_p
     path = model_downloader.ensure_kokoro_trt_lexicon(str(tmp_path))
     (target, base, files), = calls
     assert target == f"{tmp_path}/lexicon", "inside <family>/ the archive's staging replace would take it"
-    assert base == model_downloader.KOKORO_TRT_MODEL_BASE
+    assert base == model_downloader.KOKORO_TRT_LEXICON_BASE
     assert files == model_downloader.KOKORO_TRT_LEXICON
     assert path == f"{tmp_path}/lexicon/{next(iter(files))}"
 

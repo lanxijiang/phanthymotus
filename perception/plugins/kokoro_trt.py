@@ -68,6 +68,19 @@ BACKPRESSURE_S = 0.05
 MIN_EMA_PHONEMES = 32
 
 
+_LANGUAGE_ALIASES = {
+    "yue-cn": "yue",
+    "yue-hk": "yue",
+    "zh-yue": "yue",
+    "cantonese": "yue",
+}
+
+
+def _normalize_language(language):
+    raw = str(language or "auto").strip().lower().replace("_", "-")
+    return _LANGUAGE_ALIASES.get(raw, raw)
+
+
 def trim_silence(audio, phones):
     """Bound a chunk's leading silence and set its trailing pause by punctuation."""
     loud = np.flatnonzero(np.abs(audio) > SILENCE)
@@ -516,7 +529,7 @@ class KokoroTRTAdapter(TTSAdapter):
             self._speed = speed
 
     def set_language(self, language):
-        language = str(language or "auto").lower()
+        language = _normalize_language(language)
         if language != "auto" and language not in self.LANGUAGES:
             raise ValueError(f"language must be auto or one of {', '.join(self.LANGUAGES)}")
         with self._state_lock:
@@ -533,7 +546,11 @@ class KokoroTRTAdapter(TTSAdapter):
         if active_language is None:
             with self._state_lock:
                 active_language = self._language
+        else:
+            active_language = _normalize_language(active_language)
         if active_language != "auto":
+            if active_language not in self.LANGUAGES:
+                raise ValueError(f"language must be auto or one of {', '.join(self.LANGUAGES)}")
             return active_language
         language = self._frontend.language_evidence(text)
         if language is None:
@@ -541,7 +558,7 @@ class KokoroTRTAdapter(TTSAdapter):
             with self._state_lock:
                 language = self._last_language or self.LANGUAGES[0]
         if language not in self.LANGUAGES:
-            if "zh" in self.LANGUAGES and re.search(r"[\u4e00-\u9fff]", text):
+            if "zh" in self.LANGUAGES and (language == "yue" or re.search(r"[\u4e00-\u9fff]", text)):
                 language = "zh"
             elif "en" in self.LANGUAGES:
                 language = "en"
@@ -569,15 +586,19 @@ class KokoroTRTAdapter(TTSAdapter):
             return max(MIN_CHUNK_PHONEMES, int(BUDGET_SHARE * left / phoneme_s))
 
         with self._state_lock:
-            active_language = self._language if language_override is None else language_override
+            active_language = (
+                self._language if language_override is None
+                else _normalize_language(language_override)
+            )
             speed_val = self._speed
             voicepack_slug = self._voicepack
             style = self._styles[voicepack_slug]
         language = self._resolve_language(text, active_language=active_language)
         speed = np.array([speed_val], dtype=np.float32)
         groups = (self._frontend.bilingual_sentence_groups(text, language)
-                  if active_language == "auto" and language in ("zh", "en")
-                  and "zh" in self.LANGUAGES and "en" in self.LANGUAGES else [])
+                  if active_language == "auto" and language in ("zh", "yue", "en")
+                  and "en" in self.LANGUAGES
+                  and ("zh" in self.LANGUAGES or "yue" in self.LANGUAGES) else [])
         first = True
         for source, reading in groups or ((text, language),):
             for phones in self._frontend.iter_phonemes(source, reading):
@@ -689,6 +710,7 @@ class KokoroTRTAdapter(TTSAdapter):
         # English time/date took 3.3 s in the frontend, the second 13 ms.
         phrases = {"zh": "欢迎来到第四范式，会议在12月8日下午3:30开始。",
                    "en": "Welcome. The meeting starts at 3:30 PM on December 8th.",
+                   "yue": "欢迎嚟到第四范式，会议喺12月8号下午3:30开始。",
                    "ja": "ようこそ。会議は12月8日の15時30分に始まります。",
                    "ru": "Добро пожаловать. Встреча начнётся 8 декабря в 15:30.",
                    "de": "Willkommen. Das Treffen beginnt am 8. Dezember um 15:30 Uhr.",

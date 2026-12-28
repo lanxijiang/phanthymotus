@@ -47,7 +47,7 @@ KOKORO_TRT_ENGINES = {
     },
     "phanthyvoice-zh-en": {
         "prefix": "phanthyvoice",
-        "languages": ("zh", "en"),
+        "languages": ("zh", "en", "yue"),
         "voicepacks": {
             "台湾腔（悦文）-女声": "01yuewen", "知性从容-女声": "02zhushou",
             "明朗元气-女声": "03yuanqi", "温暖柔和-女声": "04nuantang",
@@ -209,17 +209,17 @@ TOOLS = [
                     "type": "string",
                     "description": "Text to synthesize (required for action=speak)"
                 },
-                # vits2-zh-en only; every other engine ignores it. A plain string,
-                # not an enum: the canvas debug panel preselects an enum's first
-                # value, which would force a reading on every test speak instead of auto.
+                # vits2-zh-en and Kokoro TRT (phanthyvoice-*) honor this; other
+                # engines ignore it. A plain string, not an enum: the canvas debug
+                # panel preselects an enum's first value, which would force a
+                # reading on every test speak instead of auto.
                 "reading_language": {
                     "type": "string",
-                    "description": "Optional, action=speak, vits2-zh-en only. Leave empty: "
-                                   "the default, auto, reads numbers, dates, units and "
+                    "description": "Optional, action=speak. Leave empty: "
+                                   "the default, auto, reads text, numbers, dates, units and "
                                    "symbols to match the sentence around them, which is "
-                                   "right for normal replies. Set zh or en only when the "
-                                   "user explicitly asks for numbers to be read in that "
-                                   "language. Valid codes: action=support_language"
+                                   "right for normal replies. Set a language code (e.g. zh, en, yue) "
+                                   "when explicitly forcing that language. Valid codes: action=support_language"
                 },
             },
             "required": ["action"],
@@ -1576,7 +1576,8 @@ class _TTSNode(Node):
         with self._interrupt_lock:
             return self._interrupt_gen
 
-    def enqueue(self, text: str, trace_id: str = '', action_id: str = ''):
+    def enqueue(self, text: str, trace_id: str = '', action_id: str = '',
+                reading_language: Optional[str] = None):
         if self.state != "running":
             raise RuntimeError("TTS not running; call start first")
         # One queue item = one utterance = one EOF = one ACP action. The 280-char
@@ -1584,7 +1585,7 @@ class _TTSNode(Node):
         # segment on the queue as its own utterance, so a long text emitted an
         # EOF and reset the pacing clock every 280 characters, and the gap
         # between segments was a full synthesis with no audio flowing at all.
-        self._text_queue.put((text, trace_id, action_id, self._current_gen()))
+        self._text_queue.put((text, trace_id, action_id, self._current_gen(), reading_language))
 
     @staticmethod
     def _split_text(text: str, max_chars: int = 280) -> list:
@@ -1607,13 +1608,16 @@ class _TTSNode(Node):
 
     def _text_cb(self, msg: String):
         if self.state != "running": return
+        reading_language = None
         try:
-            text = json.loads(msg.data).get("text","")
+            payload = json.loads(msg.data)
+            text = payload.get("text", "")
+            reading_language = payload.get("reading_language") or None
         except Exception:
             text = msg.data.strip()
         if text:
             log.info(f"[tts] received text from topic: {text[:50]}...")
-            self._text_queue.put((text, '', '', self._current_gen()))
+            self._text_queue.put((text, '', '', self._current_gen(), reading_language))
 
     def _worker(self):
         from audio_msgs.msg import AudioChunk
@@ -1624,12 +1628,15 @@ class _TTSNode(Node):
                 item = self._text_queue.get(timeout=1)
             except queue.Empty:
                 continue
-            # Unpack queue item: (text, trace_id, action_id, gen) or legacy
-            # formats. A missing gen means "cannot be stale", so such an item is
-            # always played rather than silently dropped.
+            # Unpack queue item: (text, trace_id, action_id, gen, [reading_language])
+            # or legacy formats. A missing gen means "cannot be stale", so such an item
+            # is always played rather than silently dropped.
             _gen = None
+            _reading_language = None
             if isinstance(item, tuple):
-                if len(item) >= 4:
+                if len(item) >= 5:
+                    text, _trace_id, _action_id, _gen, _reading_language = item[:5]
+                elif len(item) == 4:
                     text, _trace_id, _action_id, _gen = item[:4]
                 elif len(item) == 3:
                     text, _trace_id, _action_id = item
@@ -1734,8 +1741,13 @@ class _TTSNode(Node):
                 def synthesize_into_queue() -> None:
                     pending = b''
                     try:
+                        use_override = bool(_reading_language) and hasattr(self._adapter, "_resolve_language")
                         for seg in segments:
-                            for raw_chunk in self._adapter.synthesize_stream(seg):
+                            stream = (
+                                self._adapter.synthesize_stream(seg, language_override=_reading_language)
+                                if use_override else self._adapter.synthesize_stream(seg)
+                            )
+                            for raw_chunk in stream:
                                 pending += raw_chunk
                                 synth_state["total"] += len(raw_chunk)
                                 while len(pending) >= CHUNK_BYTES:
@@ -2145,7 +2157,12 @@ class SherpaOnnxTTSPlugin:
             # ACP: 生成 action_id
             import uuid as _uuid
             action_id = f"speak-{_uuid.uuid4().hex[:8]}"
-            node.enqueue(text, trace_id=args.get('_trace_id', ''), action_id=action_id)
+            node.enqueue(
+                text,
+                trace_id=args.get('_trace_id', ''),
+                action_id=action_id,
+                reading_language=args.get('reading_language') or None,
+            )
             return {"status": "queued", "action_id": action_id, "text": text}
 
         elif action == "config":

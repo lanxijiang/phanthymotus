@@ -1199,9 +1199,10 @@ KOKORO_TRT_ARCHIVES = {
             "sha256": "991b6678245ff40adcfcf9dfe97ee4d46e1bdd6eca91b9505ca6fb99741a2da4",
         },
         "jp511": {
-            "archive": "phanthyvoice-zh-en-exp8k-jp511-fp32-20261209b.tar.gz",
-            "size": 328839039,
-            "sha256": "0761d21f6cf49f485be81b5152394edf45ba3a055a586c65c379a34f46685a7c",
+            "archive": "ttsv7-cantonese-step10k-jp511-fp32-20261228.tar.gz",
+            "url": "https://modelscope.cn/models/lanxijiang/ttsv7Cantonese/resolve/45e59bdf0524ad78b36e0eafb30f59f1965d1d11/ttsv7-cantonese-step10k-jp511-fp32-20261228.tar.gz",
+            "size": 320484632,
+            "sha256": "dc4b5411062b936243b5c5a610972a1155b2f328458666b0f5955756804f0761",
         },
         # As phanthyvoice-multi's dos70 row: lanxijiang/xiaoyou01 @53bea6f,
         # xiaoyou-exp8k-6voice-onnx-lexicon-v17-20261212.tar.gz, re-hosted.
@@ -1221,8 +1222,9 @@ def ensure_kokoro_trt_model(engine: str, model_dir: str, progress_cb=None,
     key = select_bundle_family(archives)
     entry = archives[key]
     target = os.path.join(require_models_subpath(model_dir), key)
+    url = entry.get("url") or f"{KOKORO_TRT_MODEL_BASE}/{entry['archive']}"
     ensure_verified_archive(f"{engine}/{key}", target,
-                            f"{KOKORO_TRT_MODEL_BASE}/{entry['archive']}", entry,
+                            url, entry,
                             progress_cb=progress_cb, stage_cb=stage_cb)
     return target
 
@@ -1244,12 +1246,17 @@ def ensure_kokoro_trt_model(engine: str, model_dir: str, progress_cb=None,
 # The file name carries the version, on COS and on disk alike, so a bump is a new
 # file beside the old one rather than an in-place replace under a running reader.
 #
-# lanxijiang/Kokoro-Multi-TRT-JP61 v18_20261215/frontend_lexicon.json, re-hosted;
-# verified by downloading the uploaded object back and hashing that copy.
+# lanxijiang/ttsv7Cantonese @f0e6e7ce: upstream v18-20261215 merged with
+# Cantonese (yue) normalization mappings and 262 curated cantonese_readings;
+# anonymously downloaded back and SHA256-verified.
+KOKORO_TRT_LEXICON_BASE = (
+    "https://modelscope.cn/models/lanxijiang/ttsv7Cantonese/resolve/"
+    "f0e6e7cec7bd8acdd5d71bf582dcf4291fa6c298"
+)
 KOKORO_TRT_LEXICON = {
-    "frontend_lexicon-v18-20261215.json": {
-        "size": 1547768,
-        "sha256": "b155f99a1da8e5ec53d4dc8a3c773f652d8becb88c7310645533485b74cf716e",
+    "frontend_lexicon-v19-yue-20261228.json": {
+        "size": 1567499,
+        "sha256": "924e1b130992d2f1a3a6c550ac6074e111c19f1d3d534486113c6dd9a6454ad6",
     },
 }
 
@@ -1257,7 +1264,7 @@ KOKORO_TRT_LEXICON = {
 def ensure_kokoro_trt_lexicon(model_dir: str, progress_cb=None) -> str:
     """Ensure the pinned Kokoro frontend lexicon; return the file's path."""
     target = os.path.join(require_models_subpath(model_dir), "lexicon")
-    paths = ensure_verified_bundle("kokoro-trt/lexicon", target, KOKORO_TRT_MODEL_BASE,
+    paths = ensure_verified_bundle("kokoro-trt/lexicon", target, KOKORO_TRT_LEXICON_BASE,
                                    KOKORO_TRT_LEXICON, progress_cb=progress_cb)
     (path,) = paths.values()
     return path
