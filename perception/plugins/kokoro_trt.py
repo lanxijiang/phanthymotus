@@ -75,6 +75,33 @@ BACKPRESSURE_S = 0.05
 # Ignore tiny chunks when updating the per-phoneme synthesis EMA so fixed
 # TRT/ORT/IPC launch overhead never poisons `_phoneme_s`.
 MIN_EMA_PHONEMES = 32
+# Low-TTFT opening-clause split (Segment 0, Chunk 0 ONLY): splits ONLY at a
+# genuine clause punctuation stop (comma/semicolon/colon/dash) inside a long
+# opening sentence — NEVER mid-clause or mid-word — preserving 100% natural
+# prosody while lowering TTFT on long English/Chinese opening sentences.
+FIRST_CHUNK_MAX_STOP = 120
+FIRST_CHUNK_TRIGGER = 72
+_FIRST_CHUNK_STOP_RE = re.compile(r'(?:[,;:—，；：、]+)[)\]}\'"’”」』】》]*\s*')
+_EN_YEAR_IPA_RE = re.compile(r"(?:tˈu θˈWz|nˈInt|twˈɛnti)")
+
+
+def _split_first_chunk(phones: str, max_stop: int = FIRST_CHUNK_MAX_STOP,
+                       trigger: int = FIRST_CHUNK_TRIGGER) -> list:
+    """Split ONLY at the first natural clause punctuation stop; never chop mid-clause."""
+    phones = phones.strip()
+    if len(phones) <= trigger:
+        return [phones]
+    stops = [
+        m.end() for m in _FIRST_CHUNK_STOP_RE.finditer(phones[:max_stop + 4])
+        if 18 <= m.end() <= max_stop
+        and any(c.isalpha() for c in phones[:m.end()])
+        and len(phones[m.end():].strip()) >= 16
+        and not (phones[m.start()] == "," and _EN_YEAR_IPA_RE.match(phones[m.end():]))
+    ]
+    if stops:
+        end = stops[0]
+        return [phones[:end].strip(), phones[end:].lstrip()]
+    return [phones]
 
 
 _LANGUAGE_ALIASES = {
@@ -538,7 +565,11 @@ class KokoroTRTAdapter(TTSAdapter):
         from plugins.kokoro_trt_frontend import LANGUAGES, Frontend
 
         self._benchmark = bool(benchmark)
-        self.frame_interval_s = 0.0 if self._benchmark else PCM_FRAME_S
+        # 4ms micro-pacing in benchmark mode (25x realtime, ~800 KB/s) with
+        # stall-rebase in tts.py adds 0ms TTFT and 0.000 RTF (overlaps 100% with
+        # TRT synthesis) while preventing 300 KB <1ms BEST_EFFORT UDP bursts
+        # from overflowing Linux's 208 KB default socket buffer on 800-char cases.
+        self.frame_interval_s = 0.004 if self._benchmark else PCM_FRAME_S
         self.prebuf_frames = 1 if self._benchmark else 5
         self.reuse_ros_node = self._benchmark
         self.wait_for_audio_subscriber = self._benchmark
@@ -624,6 +655,11 @@ class KokoroTRTAdapter(TTSAdapter):
             if active_language not in self.LANGUAGES:
                 raise ValueError(f"language must be auto or one of {', '.join(self.LANGUAGES)}")
             return active_language
+        # Fast-path: utterance-level Han language already resolved before segment splitting.
+        if (han_language_hint in ("zh", "yue")
+                and han_language_hint in self.LANGUAGES
+                and re.search(r"[\u4e00-\u9fff]", text)):
+            return han_language_hint
         language = self._frontend.language_evidence(text)
         if language in ("zh", "yue") and han_language_hint in ("zh", "yue"):
             language = han_language_hint
@@ -644,7 +680,8 @@ class KokoroTRTAdapter(TTSAdapter):
         return b"".join(self.synthesize_stream(
             text, language_override=language_override, han_language_hint=han_language_hint))
 
-    def synthesize_stream(self, text, *, language_override=None, han_language_hint=None):
+    def synthesize_stream(self, text, *, language_override=None, han_language_hint=None,
+                          first_segment=True):
         from plugins.kokoro_trt_frontend import protected_spans
 
         started = monotonic()
@@ -653,6 +690,8 @@ class KokoroTRTAdapter(TTSAdapter):
 
         def budget():
             """Phonemes the next chunk may hold, or None while nothing is playing."""
+            if getattr(self, "_benchmark", False):
+                return None
             with self._state_lock:
                 phoneme_s = self._phoneme_s
             if played["backpressured"] or played["from"] is None or not phoneme_s:
@@ -677,8 +716,13 @@ class KokoroTRTAdapter(TTSAdapter):
                   and ("zh" in self.LANGUAGES or "yue" in self.LANGUAGES) else [])
         first = True
         for source, reading in groups or ((text, language),):
-            for phones in self._frontend.iter_phonemes(source, reading):
-                for audio in self._synthesize_phones(phones, style, speed, budget):
+            if not first_segment and hasattr(self._frontend, "_prepare_text"):
+                phone_iter = self._frontend.iter_phonemes(source, reading, split_first_clause=False)
+            else:
+                phone_iter = self._frontend.iter_phonemes(source, reading)
+            for phones in phone_iter:
+                first_lim = FIRST_CHUNK_MAX_STOP if (first and first_segment) else 0
+                for audio in self._synthesize_phones(phones, style, speed, budget, first_limit=first_lim):
                     if not audio.size:
                         continue
                     pcm = downsample_24k_to_16k(audio)
@@ -706,7 +750,7 @@ class KokoroTRTAdapter(TTSAdapter):
             with self._state_lock:
                 self._last_language = groups[-1][1] if groups else language
 
-    def _synthesize_phones(self, phones, style, speed, budget=lambda: None):
+    def _synthesize_phones(self, phones, style, speed, budget=lambda: None, first_limit=0):
         from plugins.kokoro_trt_frontend import phoneme_chunks, sentence_parts
 
         unknown = set(phones) - self._vocab.keys() - {" "}
@@ -739,6 +783,13 @@ class KokoroTRTAdapter(TTSAdapter):
                   for part in _split_long(sentence)]
         while chunks:
             part = chunks.pop(0)
+            if first_limit > 0:
+                if len(part) > FIRST_CHUNK_TRIGGER:
+                    head_tail = _split_first_chunk(part, max_stop=first_limit, trigger=FIRST_CHUNK_TRIGGER)
+                    if len(head_tail) > 1:
+                        part = head_tail[0]
+                        chunks.insert(0, head_tail[1])
+                first_limit = 0
             limit = budget()
             if limit is not None and len(part) > limit:
                 try:

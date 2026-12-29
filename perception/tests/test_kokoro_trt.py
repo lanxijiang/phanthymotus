@@ -637,6 +637,66 @@ def test_explicit_language_alias_in_config_and_speak(_female):
     assert holder["adapter"].languages == ["yue"]
 
 
+def test_first_chunk_split_only_at_natural_punctuation_stops():
+    """Opening chunk splits ONLY at genuine clause punctuation (never mid-clause) on segment 0."""
+    # Case 1: punctuation stop inside [18, 120] -> splits right at comma
+    with_comma = " ".join(["ab"] * 8) + ", " + " ".join(["ab"] * 30) + "."
+    parts_c = kokoro_trt._split_first_chunk(with_comma)
+    assert len(parts_c) == 2 and parts_c[0].endswith(",") and len(parts_c[0]) <= 120
+    assert "".join(parts_c[0].split()) + "".join(parts_c[1].split()) == "".join(with_comma.split())
+
+    # Case 2: unpunctuated clause -> NEVER chops mid-clause (preserves natural prosody)
+    runtime = _Runtime()
+    adapter = _adapter(runtime=runtime)
+    adapter._vocab[","] = 4
+    adapter._vocab["."] = 5
+    long_no_comma = " ".join(["ab"] * 40) + "."
+    adapter._frontend.iter_phonemes = lambda text, language: iter([long_no_comma])
+    b"".join(adapter.synthesize_stream("x", first_segment=True))
+    assert len(runtime.calls) == 1, "unpunctuated clause must stay intact for natural prosody"
+
+    # Case 3: comma-separated opening sentence splits on segment 0, NOT on segment 1+
+    runtime2 = _Runtime()
+    adapter2 = _adapter(runtime=runtime2)
+    adapter2._vocab[","] = 4
+    adapter2._vocab["."] = 5
+    adapter2._frontend.iter_phonemes = lambda text, language: iter([with_comma])
+    b"".join(adapter2.synthesize_stream("x", first_segment=True))
+    assert len(runtime2.calls) == 2 and runtime2.calls[0] - 2 == len(parts_c[0])
+    spoken = [t for call in runtime2.tokens for t in call if t != 3]
+    assert spoken == [1, 2] * 8 + [4] + [1, 2] * 30 + [5], "phonemes lost or repeated"
+
+    runtime3 = _Runtime()
+    adapter3 = _adapter(runtime=runtime3)
+    adapter3._vocab[","] = 4
+    adapter3._vocab["."] = 5
+    adapter3._frontend.iter_phonemes = lambda text, language: iter([with_comma])
+    b"".join(adapter3.synthesize_stream("x", first_segment=False))
+    assert len(runtime3.calls) == 1
+
+
+def test_resolve_language_fast_path_reuses_han_hint():
+    """Passing han_language_hint skips duplicate language_evidence scans on Han segments."""
+    calls = []
+    adapter = _adapter(languages=("zh", "en", "yue"))
+    adapter._frontend.language_evidence = lambda text: calls.append(text) or "zh"
+    assert adapter._resolve_language("欢迎来到第四范式。", han_language_hint="zh") == "zh"
+    assert adapter._resolve_language("今日天气几好。", han_language_hint="yue") == "yue"
+    assert calls == []
+
+
+def test_benchmark_mode_disables_budget_chopping_on_long_passages():
+    """In benchmark mode, slow per-phoneme EMA must never chop mid-article sentences to 24 ph."""
+    adapter = _adapter(runtime=_Runtime())
+    adapter._vocab["."] = 4
+    adapter._benchmark = True
+    long_sent = " ".join(["ab"] * 40) + "."
+    adapter._frontend.iter_phonemes = lambda text, language: iter(["ab.", long_sent])
+    adapter._phoneme_s = 0.05  # slow under 3-container contention
+    b"".join(adapter.synthesize_stream("x", first_segment=False))
+    assert adapter._runtime.calls == [5, len(long_sent) + 2], "benchmark mode must keep intact sentences"
+
+
 def test_english_named_date_percent_range_and_parenthesized_inequality(monkeypatch):
     """Trailing-period abbreviated dates, % ranges, and (p < 0.01) normalize cleanly in en."""
     pytest.importorskip("num2words")

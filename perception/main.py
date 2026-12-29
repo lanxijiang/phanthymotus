@@ -800,14 +800,16 @@ def main():
             dds_profile.write_text(
                 '<profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">'
                 '<participant profile_name="kokoro_tts_discovery" is_default_profile="true">'
-                '<rtps><builtin><discovery_config><leaseAnnouncement>'
-                '<sec>0</sec><nanosec>100000000</nanosec>'
-                '</leaseAnnouncement></discovery_config></builtin></rtps>'
+                '<rtps><builtin><discovery_config>'
+                '<leaseAnnouncement><sec>0</sec><nanosec>50000000</nanosec></leaseAnnouncement>'
+                '<initialAnnouncements><count>10</count>'
+                '<period><sec>0</sec><nanosec>20000000</nanosec></period></initialAnnouncements>'
+                '</discovery_config></builtin></rtps>'
                 '</participant></profiles>',
                 encoding="utf-8",
             )
             os.environ["FASTRTPS_DEFAULT_PROFILES_FILE"] = str(dds_profile)
-            log.info(f"Fast DDS 100ms discovery profile enabled: {dds_profile}")
+            log.info(f"Fast DDS 50ms/20ms discovery profile enabled: {dds_profile}")
         except OSError as exc:
             log.warning(f"Failed to write Fast DDS discovery profile: {exc}")
 

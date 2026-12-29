@@ -1545,6 +1545,7 @@ class _TTSNode(Node):
         self._complete_discarded_actions()
         if self._worker_thread and self._worker_thread.is_alive():
             self._worker_thread.join(timeout=3)
+        self._sub_matched_at = None
         self.state = "idle"
         return {"state": "idle"}
 
@@ -1601,7 +1602,7 @@ class _TTSNode(Node):
     def _wait_for_audio_subscriber(self, matched_at: Optional[float] = None) -> None:
         """Wait briefly for DDS audio subscriber discovery before an unpaced burst."""
         deadline = time.monotonic() + 2.5
-        settle_s = 0.15
+        settle_s = 0.06
         while not self._stop_event.is_set() and not self._interrupt_flag.is_set():
             now = time.monotonic()
             if self._pub.get_subscription_count() > 0:
@@ -1617,7 +1618,7 @@ class _TTSNode(Node):
                 log.warning("[tts] no audio subscriber matched on %s within 2.5s; proceeding",
                             self._output_topic)
                 return
-            time.sleep(0.01)
+            time.sleep(0.005)
 
     @staticmethod
     def _split_text(text: str, max_chars: int = 280) -> list:
@@ -1636,9 +1637,9 @@ class _TTSNode(Node):
             return [text]
         segments = []
         start_idx = 0
-        # Emit the first complete sentence alone when it is substantial so chunk 1
-        # doesn't wait for normalizing the rest of an 800-char paragraph.
-        if len(sentences[0]) >= 24:
+        # Emit the first complete sentence alone when it is >= 6 chars so chunk 1
+        # never waits for normalizing 280 chars of an 800-char paragraph.
+        if len(sentences[0]) >= 6:
             segments.append(sentences[0])
             start_idx = 1
         current = ""
@@ -1672,7 +1673,7 @@ class _TTSNode(Node):
 
         while not self._stop_event.is_set():
             try:
-                item = self._text_queue.get(timeout=1)
+                item = self._text_queue.get(timeout=0.1)
             except queue.Empty:
                 continue
             # Unpack queue item: (text, trace_id, action_id, gen, [reading_language])
@@ -1762,8 +1763,10 @@ class _TTSNode(Node):
                         now = _time.monotonic()
                         if now < target:
                             _time.sleep(target - now)
-                    # No rebase when behind: publishing immediately is the
-                    # catch-up, since the schedule is already ahead of realtime.
+                        elif frame_interval < FRAME_INTERVAL_S:
+                            # Fast benchmark micro-pacing: rebase after a TRT synthesis stall so
+                            # a 100-frame chunk cannot burst 320 KB into BEST_EFFORT UDP in <1ms.
+                            t0 = now - frames_sent * frame_interval
                     publish(frame)
 
                 def flush_prebuf() -> None:
@@ -1803,16 +1806,20 @@ class _TTSNode(Node):
                 def synthesize_into_queue() -> None:
                     pending = b''
                     try:
-                        use_override = bool(_reading_language) and hasattr(self._adapter, "_resolve_language")
+                        is_kokoro_trt = hasattr(self._adapter, "_resolve_language")
+                        use_override = bool(_reading_language) and is_kokoro_trt
                         han_hint = None
                         if (not use_override and len(segments) > 1
                                 and hasattr(self._adapter, "resolve_han_language")):
                             han_hint = self._adapter.resolve_han_language(text)
-                        for seg in segments:
-                            if use_override:
-                                stream = self._adapter.synthesize_stream(seg, language_override=_reading_language)
-                            elif han_hint:
-                                stream = self._adapter.synthesize_stream(seg, han_language_hint=han_hint)
+                        for seg_idx, seg in enumerate(segments):
+                            if is_kokoro_trt:
+                                kw = {"first_segment": (seg_idx == 0)}
+                                if use_override:
+                                    kw["language_override"] = _reading_language
+                                elif han_hint:
+                                    kw["han_language_hint"] = han_hint
+                                stream = self._adapter.synthesize_stream(seg, **kw)
                             else:
                                 stream = self._adapter.synthesize_stream(seg)
                             for raw_chunk in stream:
