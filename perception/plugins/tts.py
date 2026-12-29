@@ -1545,7 +1545,9 @@ class _TTSNode(Node):
         self._complete_discarded_actions()
         if self._worker_thread and self._worker_thread.is_alive():
             self._worker_thread.join(timeout=3)
-        self._sub_matched_at = None
+        if not (getattr(self._adapter, "reuse_ros_node", False)
+                and self._pub.get_subscription_count() > 0):
+            self._sub_matched_at = None
         self.state = "idle"
         return {"state": "idle"}
 

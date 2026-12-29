@@ -743,3 +743,86 @@ def test_english_named_date_percent_range_and_parenthesized_inequality(monkeypat
         assert "number one" in spk_n and "plus one, eight zero zero, five five five, zero one nine nine" in spk_n
     finally:
         fe._unit_pattern.cache_clear()
+
+
+def test_yue_liang_preserves_decimals_and_squared_power():
+    """Cantonese 二->两 must never corrupt decimal '.2' or '二次方', while keeping '2个/2000蚊/2公里'."""
+    from plugins import kokoro_trt_frontend as fe
+
+    assert fe._apply_yue_liang("密度一点二千克每立方米") == "密度一点二千克每立方米"
+    assert fe._apply_yue_liang("增长二点二倍，延迟零点二秒，距离一点二公里") == "增长二点二倍，延迟零点二秒，距离一点二公里"
+    assert fe._apply_yue_liang("加速度九点八米每二次方秒") == "加速度九点八米每二次方秒"
+    assert fe._apply_yue_liang("二个箱，二只猫，二千蚊，二万蚊，二公里") == "两个箱，两只猫，两千蚊，两万蚊，两公里"
+
+
+def test_benchmark_natural_clause_split_cuts_long_punctuated_sentences_without_mid_clause_chopping():
+    """Benchmark mode splits long multi-clause sentences ONLY at punctuation stops, keeping unpunctuated clauses intact."""
+    from plugins import kokoro_trt
+
+    clause = " ".join(["ab"] * 15)  # 44 chars
+    punct_long = f"{clause}, {clause}, {clause}, {clause}."
+    parts = kokoro_trt._split_natural_clauses(punct_long)
+    assert len(parts) >= 2
+    assert all(len(p) <= kokoro_trt.BENCHMARK_MAX_PHONEMES for p in parts)
+    assert all(p.endswith((",", ".")) for p in parts)
+    assert "".join(p.replace(" ", "") for p in parts) == punct_long.replace(" ", "")
+
+    # Unpunctuated 160-char clause stays intact (zero mid-clause chopping)
+    no_punct = " ".join(["ab"] * 53) + "."
+    assert kokoro_trt._split_natural_clauses(no_punct) == [no_punct]
+
+
+def test_zh_yue_repeated_unit_range_and_trig_brackets(monkeypatch):
+    """Repeated-unit ranges (100元-200元) read '到' (never '负') and simple sin(π/2) omits spoken brackets."""
+    pytest.importorskip("cn2an")
+    from plugins import kokoro_trt_frontend as fe
+
+    cfg = {
+        "digits": {"zh": ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"]},
+        "operator_words": {"zh": {
+            "less": "小于", "greater": "大于", "le": "小于等于", "ge": "大于等于",
+            "equals": "等于", "ne": "不等于", "approx": "约等于",
+            "plus": "加", "minus": "减", "times": "乘", "divide": "除以", "pm": "正负",
+            "negative": "负", "positive": "正", "dot": "点", "dash": "杠", "slash": "斜杠",
+            "point": "点", "left": "左括号", "right": "右括号",
+            "square": "的平方", "cube": "的立方", "power": "的{n}次方", "sqrt": "根号",
+        }},
+        "units": {
+            "r/min": {"zh": ["转每分钟"]},
+            "kg/m³": {"zh": ["千克每立方米"]},
+            "m/s²": {"zh": ["米每二次方秒"]},
+        },
+        "unit_symbol_aliases": {},
+        "quantity_templates": {},
+        "contextual_units": {},
+        "identifier_prefixes": {"zh": []},
+        "numeric_identifier_prefixes": {"zh": []},
+        "native_abbreviations": {},
+        "technical_code_prefixes": {},
+        "integer_count_nouns": {},
+        "duration_cues": {"zh": []},
+        "ambiguous_clock_cues": {"zh": []},
+        "math_cues": {"zh": []},
+        "constant_words": {"zh": {"π": "派"}},
+        "math_function_words": {"zh": {"sin": "正弦"}},
+        "letters": {"zh": {}},
+        "literal_symbol_words": {},
+        "version_prefix_words": {},
+    }
+    monkeypatch.setattr(fe, "_config", lambda: cfg)
+    fe._unit_pattern.cache_clear()
+    try:
+        spk_r, _ = fe.normalize_notation("预算100元-200元，距离50米-100米，转速3000r/min。", "zh")
+        assert "一百元到二百元" in spk_r and "负" not in spk_r
+        assert "五十米到一百米" in spk_r
+        assert "三千转每分钟" in spk_r
+        spk_m, _ = fe.normalize_notation("sin(π/2)=1", "zh")
+        assert "左括号" not in spk_m and "右括号" not in spk_m
+        spk_y, _ = fe.normalize_notation("2026-12-28嗰日，100蚊-200蚊，密度1.2kg/m³，加速度9.8m/s²。", "yue")
+        assert "二十八号嗰日" in spk_y and "日嗰日" not in spk_y
+        assert "一百蚊到两百蚊" in spk_y or "一百蚊到二百蚊" in spk_y
+        assert "负" not in spk_y
+        assert "一点二千克" in spk_y and "一点两" not in spk_y
+        assert "二次方秒" in spk_y and "两次方" not in spk_y
+    finally:
+        fe._unit_pattern.cache_clear()

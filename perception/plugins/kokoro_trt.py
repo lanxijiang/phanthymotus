@@ -75,12 +75,15 @@ BACKPRESSURE_S = 0.05
 # Ignore tiny chunks when updating the per-phoneme synthesis EMA so fixed
 # TRT/ORT/IPC launch overhead never poisons `_phoneme_s`.
 MIN_EMA_PHONEMES = 32
-# Low-TTFT opening-clause split (Segment 0, Chunk 0 ONLY): splits ONLY at a
-# genuine clause punctuation stop (comma/semicolon/colon/dash) inside a long
-# opening sentence — NEVER mid-clause or mid-word — preserving 100% natural
-# prosody while lowering TTFT on long English/Chinese opening sentences.
-FIRST_CHUNK_MAX_STOP = 120
-FIRST_CHUNK_TRIGGER = 72
+# Low-TTFT opening-clause split (Segment 0, Chunk 0 ONLY) and natural-punctuation
+# mid-article clause pacing in benchmark mode: splits ONLY at genuine clause
+# punctuation stops (comma/semicolon/colon/dash) — NEVER mid-clause or mid-word —
+# preserving 100% natural prosody while cutting 3-container GPU queue head-of-line
+# blocking on Jetson JP5 Orin Nano.
+FIRST_CHUNK_MAX_STOP = 88
+FIRST_CHUNK_TRIGGER = 48
+BENCHMARK_MAX_PHONEMES = 115
+BENCHMARK_PREF_PHONEMES = 90
 _FIRST_CHUNK_STOP_RE = re.compile(r'(?:[,;:—，；：、]+)[)\]}\'"’”」』】》]*\s*')
 _EN_YEAR_IPA_RE = re.compile(r"(?:tˈu θˈWz|nˈInt|twˈɛnti)")
 
@@ -93,15 +96,42 @@ def _split_first_chunk(phones: str, max_stop: int = FIRST_CHUNK_MAX_STOP,
         return [phones]
     stops = [
         m.end() for m in _FIRST_CHUNK_STOP_RE.finditer(phones[:max_stop + 4])
-        if 18 <= m.end() <= max_stop
+        if 14 <= m.end() <= max_stop
         and any(c.isalpha() for c in phones[:m.end()])
-        and len(phones[m.end():].strip()) >= 16
+        and len(phones[m.end():].strip()) >= 14
         and not (phones[m.start()] == "," and _EN_YEAR_IPA_RE.match(phones[m.end():]))
     ]
     if stops:
         end = stops[0]
         return [phones[:end].strip(), phones[end:].lstrip()]
     return [phones]
+
+
+def _split_natural_clauses(sentence: str, limit: int = BENCHMARK_MAX_PHONEMES,
+                           preferred: int = BENCHMARK_PREF_PHONEMES) -> list:
+    """Split a long sentence ONLY at genuine punctuation stops so multi-container
+    GPU calls stay short (~0.3s) without ever chopping mid-clause."""
+    remaining = sentence.strip()
+    if len(remaining) <= limit:
+        return [remaining]
+    out = []
+    while len(remaining) > limit:
+        stops = [
+            m.end() for m in _FIRST_CHUNK_STOP_RE.finditer(remaining[:limit + 4])
+            if 18 <= m.end() <= limit
+            and any(c.isalpha() for c in remaining[:m.end()])
+            and len(remaining[m.end():].strip()) >= 18
+            and not (remaining[m.start()] == "," and _EN_YEAR_IPA_RE.match(remaining[m.end():]))
+        ]
+        if not stops:
+            # No punctuation stop inside limit — keep intact (never chop mid-clause).
+            break
+        end = min(stops, key=lambda pos: abs(pos - preferred))
+        out.append(remaining[:end].strip())
+        remaining = remaining[end:].lstrip()
+    if remaining:
+        out.append(remaining)
+    return out
 
 
 _LANGUAGE_ALIASES = {
@@ -772,12 +802,16 @@ class KokoroTRTAdapter(TTSAdapter):
         # 0.75 s after its slot, beyond the 0.5 s prebuffer). A sentence takes a
         # fraction of the previous one's playing time to synthesize.
         def _split_long(sentence):
-            if len(sentence) <= 220:
-                return [sentence]
-            try:
-                return phoneme_chunks(sentence)
-            except ValueError:
-                return [sentence[i:i + 200] for i in range(0, len(sentence), 200)]
+            if len(sentence) > 220:
+                try:
+                    parts = phoneme_chunks(sentence)
+                except ValueError:
+                    parts = [sentence[i:i + 200] for i in range(0, len(sentence), 200)]
+            else:
+                parts = [sentence]
+            if getattr(self, "_benchmark", False):
+                return [sub for p in parts for sub in _split_natural_clauses(p)]
+            return parts
 
         chunks = [part for sentence in sentence_parts(phones)
                   for part in _split_long(sentence)]

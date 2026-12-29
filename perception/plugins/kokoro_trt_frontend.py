@@ -215,8 +215,8 @@ def _detect_han_language(text: str) -> str:
         return "yue" if z > _YUE_STAT_TAU + 3.0 else "zh"
     return "yue" if z > _YUE_STAT_TAU else "zh"
 _YUE_LIANG_RE = re.compile(
-    r"(?<![零一二三四五六七八九十百千万亿第月])二[ \t]*(?="
-    r"个|個|只|隻|条|條|间|間|次|年|小时|小時|分钟|分鐘|秒|蚊|块|塊|元|港元|美元|欧元|英镑|日元|新台币|澳元|加元|新加坡元|"
+    r"(?<![零一二三四五六七八九十百千万亿第月点])二[ \t]*(?="
+    r"个|個|只|隻|条|條|间|間|次(?!方)|年|小时|小時|分钟|分鐘|秒|蚊|块|塊|元|港元|美元|欧元|英镑|日元|新台币|澳元|加元|新加坡元|"
     r"万|萬|千|亿|億|位|份|张|張|部|款|批|句|场|場|排|层|層|套|台|架|辆|輛|瓶|杯|碗|盒|包|箱|件|双|雙|对|對|"
     r"本|页|頁|行|段|遍|趟|步|米|公里|千米|厘米|毫米|微米|纳米|克|千克|公斤|毫克|斤|吨|升|毫升|度|倍|成|下|岁|歲|天|"
     r"点(?:正|整|半|钟|鐘|几|幾|零?[一二三四五六七八九十]+分)|"
@@ -987,7 +987,16 @@ def _speak_math(node, language, cfg):
         if language == "zh":
             if fn == "sqrt":
                 return "根号下" + arg
-            if node[2][0] == "atom" and (
+            _simple_fn_arg = (
+                node[2][0] in {"atom", "unary", "implicit_mul"}
+                or (
+                    node[2][0] == "binary"
+                    and node[2][1] in {"/", "*", "×", "·", "^"}
+                    and node[2][2][0] in {"atom", "unary", "implicit_mul"}
+                    and node[2][3][0] in {"atom", "unary", "implicit_mul"}
+                )
+            )
+            if _simple_fn_arg and (
                 fn in {"f", "g", "h", "p", "q", "σ", "φ", "ψ", "sin", "cos", "tan", "cot", "csc", "sec", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "log", "ln"}
                 or re.fullmatch(r"[fgh](?:''|′′|″|['′])", fn)
             ):
@@ -1232,18 +1241,22 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                 ub_s = _zh_range_unit_map[m["ub"]]
                 return _number(m["a"], "zh", cfg) + ua_s + "到" + _number(m["b"], "zh", cfg) + ub_s
             add(match.start(), match.end(), "chinese_unit_range", zh_unit_range)
-        # 4) Plain Chinese measure/money/year ranges: 3-5 天, 100-200元, 1,000-2,000 台, 2024-2026年, 第3-5章
+        # 4) Plain Chinese measure/money/year ranges: 3-5 天, 100-200元, 100元-200元, 100蚊-200蚊, 1,000-2,000 台, 2024-2026年, 第3-5章
+        _zh_plain_u = r"元|块|蚊|万元|亿元|港元|美元|欧元|天|周|月|年|小时|分钟|秒|倍|个|项|名|人|条|次|台|套|件|章|页|行|层|楼|档|级|岁|米|公里|千米"
         for match in re.finditer(
-            r"(?<![A-Za-z0-9_.-])(?P<a>" + _zh_num_or_grouped + r")[ \t]*[-–—~～][ \t]*(?P<b>" + _zh_num_or_grouped + r")[ \t]*(?P<u>元|万元|亿元|美元|欧元|天|周|月|年|小时|分钟|秒|倍|个|项|名|人|条|次|台|套|件|章|页|行|层|楼|档|级|岁|米|公里|千米)(?![A-Za-z0-9_])",
+            r"(?<![A-Za-z0-9_.-])(?P<a>" + _zh_num_or_grouped + r")(?P<ua>" + _zh_plain_u + r")?[ \t]*[-–—~～][ \t]*(?P<b>" + _zh_num_or_grouped + r")[ \t]*(?P<u>" + _zh_plain_u + r")(?![A-Za-z0-9_])",
             text,
         ):
             a_clean, b_clean = match["a"].replace(",", ""), match["b"].replace(",", "")
             if has_explicit_math_context(text, match.start()) or Decimal(a_clean) >= Decimal(b_clean):
                 continue
+            if match["ua"] and match["ua"] != match["u"]:
+                continue
             def zh_plain_range(m=match, ac=a_clean, bc=b_clean):
                 if m["u"] == "年" and len(ac) == 4 and len(bc) == 4:
                     return _digits(ac, "zh", cfg) + "到" + _digits(bc, "zh", cfg) + "年"
-                return _number(ac, "zh", cfg) + "到" + _number(bc, "zh", cfg) + m["u"]
+                ua_s = m["ua"] or ""
+                return _number(ac, "zh", cfg) + ua_s + "到" + _number(bc, "zh", cfg) + m["u"]
             add(match.start(), match.end(), "chinese_plain_range", zh_plain_range)
         # 4b) Unitless numeric ranges with explicit range cue (e.g. "pH 稳定在 7.2-7.6", "范围 0.5-0.8")
         for match in re.finditer(
@@ -2339,7 +2352,10 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
             label = re.search(r"วันที่[ \t]*$", text[:match.start()]) if language == "th" else None
             def _render_iso(m=match, d=dative, a=accusative):
                 try:
-                    return _date(m.group(), language, cfg, german_dative=d, russian_accusative=a)
+                    rendered = _date(m.group(), language, cfg, german_dative=d, russian_accusative=a)
+                    if is_yue and rendered.endswith("日") and text[m.end():m.end() + 2] in ("嗰日", "果日", "当日", "當日"):
+                        rendered = rendered[:-1] + "号"
+                    return rendered
                 except ValueError:
                     # Invalid calendar date (e.g. 2026-02-30): read segments literally so
                     # downstream Chinese G2P never reads "-02-30" as negative numbers ("负二 负三十").
