@@ -755,21 +755,18 @@ def test_yue_liang_preserves_decimals_and_squared_power():
     assert fe._apply_yue_liang("二个箱，二只猫，二千蚊，二万蚊，二公里") == "两个箱，两只猫，两千蚊，两万蚊，两公里"
 
 
-def test_benchmark_natural_clause_split_cuts_long_punctuated_sentences_without_mid_clause_chopping():
-    """Benchmark mode splits long multi-clause sentences ONLY at punctuation stops, keeping unpunctuated clauses intact."""
+def test_first_chunk_split_only_at_natural_punctuation():
+    """Opening clause split cuts ONLY at natural punctuation stops and keeps unpunctuated clauses intact."""
     from plugins import kokoro_trt
 
     clause = " ".join(["ab"] * 15)  # 44 chars
-    punct_long = f"{clause}, {clause}, {clause}, {clause}."
-    parts = kokoro_trt._split_natural_clauses(punct_long)
-    assert len(parts) >= 2
-    assert all(len(p) <= kokoro_trt.BENCHMARK_MAX_PHONEMES for p in parts)
-    assert all(p.endswith((",", ".")) for p in parts)
+    punct_long = f"{clause}, {clause}, {clause}."
+    parts = kokoro_trt._split_first_chunk(punct_long, max_stop=115)
+    assert len(parts) == 2 and parts[0].endswith(",")
     assert "".join(p.replace(" ", "") for p in parts) == punct_long.replace(" ", "")
 
-    # Unpunctuated 160-char clause stays intact (zero mid-clause chopping)
-    no_punct = " ".join(["ab"] * 53) + "."
-    assert kokoro_trt._split_natural_clauses(no_punct) == [no_punct]
+    no_punct = " ".join(["ab"] * 45) + "."
+    assert kokoro_trt._split_first_chunk(no_punct, max_stop=115) == [no_punct]
 
 
 def test_zh_yue_repeated_unit_range_and_trig_brackets(monkeypatch):
@@ -883,5 +880,15 @@ def test_zh_v4_ranges_slash_specs_ipv4_log10_and_greek_math(monkeypatch):
         assert "以十为底" in spk4 and "等于二" in spk4
         assert "等于三分之一" in spk4
         assert "德尔塔" in spk4 and "除以" in spk4
+        spk5, _ = fe.normalize_notation(
+            "支持GPT-4、UTF-8、Top-1和15x-20x，220V/50Hz供电，5V/2A快充，湿度40%~60%RH，胜率4/5，手机13812345678，HK$100-HK$200，x→0，||v||₂=5，2H₂+O₂=2H₂O。",
+            "zh",
+        )
+        assert "减" not in spk5 and "亿" not in spk5 and "RH" not in spk5
+        assert "GPT 四" in spk5 and "UTF 八" in spk5 and "Top 一" in spk5 and "十五倍到二十倍" in spk5
+        assert "二百二十伏/五十赫兹供电" in spk5 and "五伏/二安快充" in spk5
+        assert "百分之四十到百分之六十" in spk5 and "五分之四" in spk5
+        assert "一三八一二三四五六七八" in spk5 and "一百到二百港元" in spk5
+        assert "X趋近于零" in spk5 and "V的二范数" in spk5 and "加 O 二" in spk5
     finally:
         fe._unit_pattern.cache_clear()
