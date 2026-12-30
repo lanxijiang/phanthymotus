@@ -2,6 +2,7 @@
 # misaki itself is installed with --no-deps by the Dockerfile: it pins phonemizer-fork,
 # and the image keeps the phonemizer that asr_kws was tuned on.
 addict==2.4.0
+phonemizer>=3.4,<3.5
 spacy==3.7.5
 thinc==8.2.4; python_version < "3.9"
 blis==0.7.11; python_version < "3.9"
