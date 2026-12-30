@@ -75,71 +75,46 @@ BACKPRESSURE_S = 0.05
 # Ignore tiny chunks when updating the per-phoneme synthesis EMA so fixed
 # TRT/ORT/IPC launch overhead never poisons `_phoneme_s`.
 MIN_EMA_PHONEMES = 32
-# Low-TTFT opening-clause split (Segment 0, Chunk 0 ONLY) and natural-punctuation
-# mid-article clause pacing in benchmark mode: splits ONLY at genuine clause
-# punctuation stops (comma/semicolon/colon/dash) — NEVER mid-clause or mid-word —
-# preserving 100% natural prosody while cutting 3-container GPU queue head-of-line
-# blocking on Jetson JP5 Orin Nano.
-FIRST_CHUNK_MAX_STOP = 88
 FIRST_CHUNK_TRIGGER = 48
 BENCHMARK_MAX_PHONEMES = 115
-BENCHMARK_PREF_PHONEMES = 90
+# Per-language (clause_limit, clause_preferred, first_chunk_max_stop).
+# Cantonese IPA has ~1.55x chars/syllable (tone superscripts + codas), so scaling
+# per language keeps ~4-6 s natural clauses across zh/en/yue without over-splitting.
+_CLAUSE_LIMITS = {"yue": (185, 145, 118), "zh": (140, 110, 88), "en": (115, 90, 78)}
 _FIRST_CHUNK_STOP_RE = re.compile(r'(?:[,;:—，；：、]+)[)\]}\'"’”」』】》]*\s*')
 _EN_YEAR_IPA_RE = re.compile(r"(?:tˈu θˈWz|nˈInt|twˈɛnti)")
+_LANGUAGE_ALIASES = {"yue-cn": "yue", "yue-hk": "yue", "zh-yue": "yue", "cantonese": "yue"}
 
 
-def _split_first_chunk(phones: str, max_stop: int = FIRST_CHUNK_MAX_STOP,
-                       trigger: int = FIRST_CHUNK_TRIGGER) -> list:
+def _clause_stops(text: str, limit: int, min_edge: int) -> list:
+    """Valid punctuation split positions inside `limit`, keeping natural clauses intact."""
+    return [
+        m.end() for m in _FIRST_CHUNK_STOP_RE.finditer(text[:limit + 4])
+        if min_edge <= m.end() <= limit
+        and any(c.isalpha() for c in text[:m.end()])
+        and len(text[m.end():].strip()) >= min_edge
+        and not (text[m.start()] == "," and _EN_YEAR_IPA_RE.match(text[m.end():]))
+    ]
+
+
+def _split_first_chunk(phones: str, max_stop: int = 88, trigger: int = FIRST_CHUNK_TRIGGER) -> list:
     """Split ONLY at the first natural clause punctuation stop; never chop mid-clause."""
     phones = phones.strip()
-    if len(phones) <= trigger:
-        return [phones]
-    stops = [
-        m.end() for m in _FIRST_CHUNK_STOP_RE.finditer(phones[:max_stop + 4])
-        if 14 <= m.end() <= max_stop
-        and any(c.isalpha() for c in phones[:m.end()])
-        and len(phones[m.end():].strip()) >= 14
-        and not (phones[m.start()] == "," and _EN_YEAR_IPA_RE.match(phones[m.end():]))
-    ]
-    if stops:
-        end = stops[0]
-        return [phones[:end].strip(), phones[end:].lstrip()]
-    return [phones]
+    stops = _clause_stops(phones, max_stop, 14) if len(phones) > trigger else []
+    return [phones[:stops[0]].strip(), phones[stops[0]:].lstrip()] if stops else [phones]
 
 
-def _split_natural_clauses(sentence: str, limit: int = BENCHMARK_MAX_PHONEMES,
-                           preferred: int = BENCHMARK_PREF_PHONEMES) -> list:
-    """Split a long sentence ONLY at genuine punctuation stops so multi-container
-    GPU calls stay short (~0.3s) without ever chopping mid-clause."""
-    remaining = sentence.strip()
-    if len(remaining) <= limit:
-        return [remaining]
-    out = []
+def _split_natural_clauses(sentence: str, limit: int = BENCHMARK_MAX_PHONEMES, preferred: int = 90) -> list:
+    """Split a long sentence ONLY at genuine punctuation stops; never chop mid-clause."""
+    remaining, out = sentence.strip(), []
     while len(remaining) > limit:
-        stops = [
-            m.end() for m in _FIRST_CHUNK_STOP_RE.finditer(remaining[:limit + 4])
-            if 18 <= m.end() <= limit
-            and any(c.isalpha() for c in remaining[:m.end()])
-            and len(remaining[m.end():].strip()) >= 18
-            and not (remaining[m.start()] == "," and _EN_YEAR_IPA_RE.match(remaining[m.end():]))
-        ]
+        stops = _clause_stops(remaining, limit, 18)
         if not stops:
-            # No punctuation stop inside limit — keep intact (never chop mid-clause).
             break
         end = min(stops, key=lambda pos: abs(pos - preferred))
         out.append(remaining[:end].strip())
         remaining = remaining[end:].lstrip()
-    if remaining:
-        out.append(remaining)
-    return out
-
-
-_LANGUAGE_ALIASES = {
-    "yue-cn": "yue",
-    "yue-hk": "yue",
-    "zh-yue": "yue",
-    "cantonese": "yue",
-}
+    return out + ([remaining] if remaining else [])
 
 
 def _normalize_language(language):
@@ -751,8 +726,10 @@ class KokoroTRTAdapter(TTSAdapter):
             else:
                 phone_iter = self._frontend.iter_phonemes(source, reading)
             for phones in phone_iter:
-                first_lim = FIRST_CHUNK_MAX_STOP if (first and first_segment) else 0
-                for audio in self._synthesize_phones(phones, style, speed, budget, first_limit=first_lim):
+                first_lim = _CLAUSE_LIMITS.get(reading, (115, 90, 88))[2] if (first and first_segment) else 0
+                for audio in self._synthesize_phones(
+                    phones, style, speed, budget, first_limit=first_lim, language=reading
+                ):
                     if not audio.size:
                         continue
                     pcm = downsample_24k_to_16k(audio)
@@ -780,7 +757,7 @@ class KokoroTRTAdapter(TTSAdapter):
             with self._state_lock:
                 self._last_language = groups[-1][1] if groups else language
 
-    def _synthesize_phones(self, phones, style, speed, budget=lambda: None, first_limit=0):
+    def _synthesize_phones(self, phones, style, speed, budget=lambda: None, first_limit=0, language=None):
         from plugins.kokoro_trt_frontend import phoneme_chunks, sentence_parts
 
         unknown = set(phones) - self._vocab.keys() - {" "}
@@ -801,6 +778,8 @@ class KokoroTRTAdapter(TTSAdapter):
         # chunk ran dry before that chunk was synthesized (Orin 6: it arrived
         # 0.75 s after its slot, beyond the 0.5 s prebuffer). A sentence takes a
         # fraction of the previous one's playing time to synthesize.
+        bm_limit, bm_pref, _ = _CLAUSE_LIMITS.get(language, (BENCHMARK_MAX_PHONEMES, 90, 88))
+
         def _split_long(sentence):
             if len(sentence) > 220:
                 try:
@@ -810,7 +789,7 @@ class KokoroTRTAdapter(TTSAdapter):
             else:
                 parts = [sentence]
             if getattr(self, "_benchmark", False):
-                return [sub for p in parts for sub in _split_natural_clauses(p)]
+                return [sub for p in parts for sub in _split_natural_clauses(p, limit=bm_limit, preferred=bm_pref)]
             return parts
 
         chunks = [part for sentence in sentence_parts(phones)

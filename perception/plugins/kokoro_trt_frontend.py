@@ -126,40 +126,13 @@ _YUE_STAT_WEIGHTS = {
     "C:嘅": 1.849, "W:啲": 1.039, "W:不是": -0.221, "W:咁": 1.134, "W:可唔": 0.254,
     "C:俾": 2.219, "C:嚟": 0.519, "W:那个": -0.215, "W:这样": -0.403, "W:阵时": 0.296,
 }
-_YUE_FALLBACK_LEXICON = frozenset(
-    _YUE_STRICT_WHOLE_WORDS
-    | {k[2:] for k in _YUE_STAT_WEIGHTS if k.startswith("W:") and len(k) > 3}
-    | {
-        "重点", "解决", "浮点", "算力", "算法", "矩阵", "节点", "焦点", "解析", "样本", "试点",
-        "盲点", "痛点", "难点", "一点", "决定", "系数", "额定", "绑定", "内部", "外部", "全部",
-        "头部", "总部", "设备", "机制", "机构", "机房", "机型", "学校", "调校", "美食", "早餐",
-        "午餐", "晚餐", "只需要", "普通话", "什么", "意思", "机器", "机器人", "联网", "上网",
-        "今天", "天气", "广州", "展厅", "最新", "请问", "上午", "下午", "香港", "粤语",
-    }
-)
-
-
 def _segment_han_run(run: str) -> list:
-    """Segment a Han run via jieba (zero mutation) with a clean minimal-env fallback."""
+    """Segment a Han run via jieba without mutating global dictionaries."""
     try:
         import jieba
         return jieba.lcut(run, HMM=False)
     except ImportError:
-        out = []
-        i, n = 0, len(run)
-        while i < n:
-            matched = None
-            for length in (3, 2):
-                if i + length <= n and run[i:i + length] in _YUE_FALLBACK_LEXICON:
-                    matched = run[i:i + length]
-                    break
-            if matched:
-                out.append(matched)
-                i += len(matched)
-            else:
-                out.append(run[i])
-                i += 1
-        return out
+        return list(run)
 
 
 def _detect_han_language(text: str) -> str:
@@ -359,7 +332,7 @@ _FORMULA_LIKE = re.compile(
     r"|(?<![A-Za-z0-9_])[A-Za-z\u0370-\u03ff]+(?:''|′′|″|['′]|[₀-₉]+|[²³])?[ \t]*\((?:[A-Za-z\u0370-\u03ffŷ0-9₀-₉ᵢⱼₖₙ½¼¾⅓⅔_().+\-−‑±×·*/÷^²³ \t]|!(?!=))+\)(?:!(?!=))?"
 )
 _TOKEN = re.compile(
-    r"log[₀-₉]+|[fghFGH](?:''|′′|″|['′])|[A-Za-zŷ][₀-₉ᵢⱼₖₙ]+|[A-Z]\d(?=[ \t]*=)|"
+    r"log(?:[₀-₉]+|10(?=\()|2(?=\())|[fghFGH](?:''|′′|″|['′])|[A-Za-zŷ][₀-₉ᵢⱼₖₙ]+|[A-Z]\d(?=[ \t]*=)|"
     + _NUM
     + r"|[½¼¾⅓⅔]|[A-Za-zŷ]+|[" + _GREEK_CHARS + r"π]|>=|<=|!=|(?<=[A-Za-z0-9)])!|[()+\-−±×·*÷/^²³=<>≤≥≠≈√∛]"
 )
@@ -826,7 +799,7 @@ class _MathParser:
             if self.pos >= len(self.tokens) or self.tokens[self.pos] != ")":
                 raise ValueError("unbalanced parentheses")
             self.pos += 1
-        elif re.fullmatch(r"log[₀-₉]+", token.lower()) and self.pos < len(self.tokens):
+        elif re.fullmatch(r"log(?:[₀-₉]+|10|2)", token.lower()) and self.pos < len(self.tokens):
             base_digits = token[3:].translate(_SUBSCRIPT_MAP)
             if self.tokens[self.pos] == "(":
                 self.pos += 1
@@ -1219,14 +1192,14 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
             if not has_explicit_math_context(text, match.start()):
                 add(match.start(), match.end(), "chinese_percent_range",
                     lambda m=match: "百分之" + _number(m["a"], "zh", cfg) + "到百分之" + _number(m["b"], "zh", cfg))
-        # 3) Unit / salary-K ranges: 10-20ms, 15-30ms, 8-16GB, 15k-25k, 30K~50K, 22℃~26℃
-        _zh_range_unit_map = {
-            "ms": "毫秒", "μs": "微秒", "ns": "纳秒", "s": "秒", "min": "分钟", "h": "小时", "hr": "小时",
-            "GB": "G B", "MB": "M B", "KB": "K B", "TB": "T B", "GHz": "吉赫兹", "MHz": "兆赫兹", "kHz": "千赫兹", "Hz": "赫兹",
-            "km/h": "千米每小时", "m/s": "米每秒", "km": "千米", "cm": "厘米", "mm": "毫米", "nm": "纳米",
-            "kg": "千克", "mg": "毫克", "mAh": "毫安时", "dB": "分贝", "℃": "摄氏度", "°C": "摄氏度",
-            "K": " K", "k": " K", "W": "瓦", "kW": "千瓦", "V": "伏", "mA": "毫安",
-        }
+        # 3) Unit / salary-K ranges: 10-20ms, 8-16GB, 15k-25k, 22℃~26℃, 0.5-1.5m (from lexicon units)
+        _zh_range_unit_map = {"s": "秒", "h": "小时", "K": " K", "k": " K"}
+        for _uk, _uf in cfg["units"].items():
+            if _uk not in {"%", "‰", "‱", "°", "Å"} and "zh" in _uf and (len(_uk) >= 2 or _uk in "mgLVAWΩ℉℃"):
+                _zh_range_unit_map[_uk] = _uf["zh"][0]
+        for _ak, _uk in cfg.get("unit_symbol_aliases", {}).items():
+            if _uk in _zh_range_unit_map and _ak not in {"%", "‰", "‱", "°", "Å"}:
+                _zh_range_unit_map[_ak] = _zh_range_unit_map[_uk]
         _zh_ru_pat = "|".join(re.escape(k) for k in sorted(_zh_range_unit_map, key=len, reverse=True))
         for match in re.finditer(
             r"(?<![A-Za-z0-9_.-])(?P<a>\d+(?:\.\d+)?)(?P<ua>" + _zh_ru_pat + r")?[ \t]*[-–—~～][ \t]*(?P<b>\d+(?:\.\d+)?)[ \t]*(?P<ub>" + _zh_ru_pat + r")(?![A-Za-z0-9_/])",
@@ -1241,8 +1214,12 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                 ub_s = _zh_range_unit_map[m["ub"]]
                 return _number(m["a"], "zh", cfg) + ua_s + "到" + _number(m["b"], "zh", cfg) + ub_s
             add(match.start(), match.end(), "chinese_unit_range", zh_unit_range)
-        # 4) Plain Chinese measure/money/year ranges: 3-5 天, 100-200元, 100元-200元, 100蚊-200蚊, 1,000-2,000 台, 2024-2026年, 第3-5章
-        _zh_plain_u = r"元|块|蚊|万元|亿元|港元|美元|欧元|天|周|月|年|小时|分钟|秒|倍|个|项|名|人|条|次|台|套|件|章|页|行|层|楼|档|级|岁|米|公里|千米"
+        # 4) Plain Chinese measure/money/year ranges: 3-5 天, 100-200元, 100元-200元, 100蚊-200蚊, 上午8-12点, 2024-2026年
+        _zh_plain_u = (
+            r"元|块|蚊|万元|亿元|港元|美元|欧元|天|周|月|年|季度|小时|分钟|秒|点|分|度|倍|折|成|个|项|名|人|条|次|台|套|件|"
+            r"章|页|行|层|楼|档|级|岁|米|公里|千米|厘米|毫米|平方米|平米|立方米|亩|斤|公斤|克|千克|吨|升|毫升|"
+            r"辆|架|座|间|家|户|批|轮|版|代|款|种|类|组|篇|部|集|期|节|题|句|字|帧|步|场"
+        )
         for match in re.finditer(
             r"(?<![A-Za-z0-9_.-])(?P<a>" + _zh_num_or_grouped + r")(?P<ua>" + _zh_plain_u + r")?[ \t]*[-–—~～][ \t]*(?P<b>" + _zh_num_or_grouped + r")[ \t]*(?P<u>" + _zh_plain_u + r")(?![A-Za-z0-9_])",
             text,
@@ -1258,7 +1235,7 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                 ua_s = m["ua"] or ""
                 return _number(ac, "zh", cfg) + ua_s + "到" + _number(bc, "zh", cfg) + m["u"]
             add(match.start(), match.end(), "chinese_plain_range", zh_plain_range)
-        # 4b) Unitless numeric ranges with explicit range cue (e.g. "pH 稳定在 7.2-7.6", "范围 0.5-0.8")
+        # 4b) Unitless numeric ranges with explicit range cue (e.g. "pH 稳定在 7.2-7.6", "pH值6.8-7.2", "范围 0.5-0.8")
         for match in re.finditer(
             r"(?<![A-Za-z0-9_.\-])(?P<a>\d+(?:\.\d+)?)[ \t]*[-–—~～][ \t]*(?P<b>\d+(?:\.\d+)?)(?![A-Za-z0-9_.\-])",
             text,
@@ -1266,7 +1243,12 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
             if has_explicit_math_context(text, match.start()) or Decimal(match["a"]) >= Decimal(match["b"]):
                 continue
             prefix_r = text[max(0, match.start() - 20):match.start()]
-            if re.search(r"(?:在|介于|范围|区间|保持|稳定|控制|波动|位于|处于|约|约在)[ \t:：为是]*$", prefix_r):
+            if re.search(
+                r"(?:在|介于|范围|区间|保持|稳定|控制|波动|位于|处于|约|约在|值|为|达|到|至|指标|指数|评分|分数|系数|"
+                r"比率|比值|温度|湿度|浓度|精度|延迟|时延|误差|带宽|算力|帧率|码率|频率|功率|电压|电流|占比|比例|"
+                r"增速|涨幅|跌幅|水位|气压|心率|血糖|血压|年龄|身高|体重|价格|预算|成本|收益|利率|折扣)[ \t:：为是]*$",
+                prefix_r,
+            ):
                 add(match.start(), match.end(), "chinese_bare_range",
                     lambda m=match: _number(m["a"], "zh", cfg) + "到" + _number(m["b"], "zh", cfg))
         # 5) Chinese "+" count suffix: 500+, 100+, 25,000+, 50万+, 10w+, 99+ (never math like 2+3)
@@ -1721,8 +1703,11 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                 if not _ZH_DATE_LABEL.search(pre_frac):
                     add(match.start(), match.end(), "chinese_fraction",
                         lambda n=match["num"], d=match["den"]: f"{_number(d, 'zh', cfg)}分之{_number(n, 'zh', cfg)}")
-        # Chinese ordinal ranges (第1-5节 -> 第一到五节, 第6-10章 -> 第六到十章).
-        for match in re.finditer(r"第(?P<a>\d+)[ \t]*[-–—~～][ \t]*(?P<b>\d+)(?P<unit>[章节条项款页行步阶段批轮次级类组名号])", text):
+        # Chinese ordinal ranges (第1-5节 -> 第一到五节, 第1-3季度 -> 第一到三季度, 第6-10章 -> 第六到十章).
+        for match in re.finditer(
+            r"第(?P<a>\d+)[ \t]*[-–—~～][ \t]*(?P<b>\d+)(?P<unit>季度|阶段|小时|分钟|工作日|[章节条项款页行步批轮次级类组名号周月年天日])",
+            text,
+        ):
             add(match.start(), match.end(), "chinese_ordinal_range",
                 lambda m=match: f"第{_number(m['a'], 'zh', cfg)}到{_number(m['b'], 'zh', cfg)}{m['unit']}")
         # Chinese figure/table/equation dashed numbers (表2-1 -> 表二杠一, 图3-2 -> 图三杠二, 式4-1 -> 式四杠一).
@@ -1956,6 +1941,11 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
         for match in re.finditer(r"(?<![A-Za-z0-9_/])d(?P<v>[xytuv])(?![A-Za-z0-9_/])", text):
             if re.search(r"积分|∫|微分|导数", _context(text, match.start(), match.end())):
                 add(match.start(), match.end(), "chinese_differential", lambda m=match: f"D {m['v'].upper()}")
+        # 4b) Equation RHS fraction after integral/sum/derivative (e.g. ∫₀¹x²dx=1/3 -> 等于三分之一)
+        for match in re.finditer(r"=[ \t]*(?P<num>[1-9]\d?)/(?P<den>[1-9]\d{0,2})(?![A-Za-z0-9_./+\-−×÷*])", text):
+            if re.search(r"积分|∫|求和|∑|微分|导数|极限", _context(text, match.start(), match.end())):
+                add(match.start(), match.end(), "chinese_eq_fraction",
+                    lambda m=match: f"等于{_number(m['den'], 'zh', cfg)}分之{_number(m['num'], 'zh', cfg)}")
         # 5) Vector/matrix norms ‖w‖₂², ‖w‖₂, ‖w‖_2, ‖w‖₁, ‖w‖
         for match in re.finditer(r"‖(?P<inner>[A-Za-z0-9+\-− ]+)‖(?:_(?P<p2>[0-9∞])|(?P<p>[₀-₉∞]))?(?P<exp>[²³])?", text):
             def zh_norm(m=match):
@@ -2777,7 +2767,8 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
         valid = all(int(part) <= 255 for part in match.group().split("."))
         cue = re.search(_IPV4_CUES[language] + r"[ \t:=：]*$", prefix, re.I)
         port_ahead = re.match(r":(?P<port>\d{2,5})(?![A-Za-z0-9_])", text[match.end():])
-        if valid and (cue or (port_ahead and language in {"zh", "en"})):
+        bare_zh_ipv4 = (language == "zh" and not re.search(r"(?:版本|version|ver\.?|v)[ \t:：]*$", prefix, re.I))
+        if valid and (cue or (port_ahead and language in {"zh", "en"}) or bare_zh_ipv4):
             cidr = re.match(r"/(?P<mask>\d{1,2})(?![A-Za-z0-9_])", text[match.end():])
             port = port_ahead if (not cidr and language in {"zh", "en"}) else None
             end_ip = match.end() + (cidr.end() if cidr and int(cidr["mask"]) <= 32 else (port.end() if port else 0))
@@ -2940,6 +2931,11 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
             cues = contextual.get(language, ())
             has_cue = any(re.search(r"(?<!\w)" + re.escape(cue) + r"(?!\w)", context, re.I)
                           if cue.isascii() else cue.lower() in context for cue in cues)
+            if not has_cue and language == "zh" and unit == "A":
+                has_cue = bool(re.search(
+                    r"\d+(?:\.\d+)?[ \t]*(?:V|伏特?|W|瓦)[ \t/，,、]*$",
+                    text[max(0, match.start() - 20):match.start()],
+                ))
             prefix = text[max(0, match.start()-64):match.start()]
             identifier = re.search(r"(?:" + _ALPHANUMERIC_CODE_CUES[language] +
                                    r")[ \t:：#=]*$", prefix, re.I)
@@ -2947,10 +2943,17 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                     identifier or identifier_prefix.search(prefix) or
                     text[match.end():].lstrip(" \t").startswith(tuple("=<>≤≥≠≈+−-×*/÷^"))):
                 continue
-        # Keep single-letter operands in algebra on the existing math path.
-        if len(unit) == 1 and any(start <= match.start() and match.end() <= end for start, end in formula_ranges):
+        # Keep single-letter operands in algebra on the existing math path,
+        # unless part of a slash-separated spec like 220V/50Hz or 5V/2A.
+        _spec_u = r"(?:Hz|kHz|MHz|GHz|A|mA|V|W|kW|Ω|°C|°F|℃|℉|fps|rpm)"
+        if (len(unit) == 1
+                and any(start <= match.start() and match.end() <= end for start, end in formula_ranges)
+                and not re.match(r"/[ \t]*\d+(?:\.\d+)?[ \t]*" + _spec_u + r"\b", text[match.end():])
+                and not re.search(r"\d+(?:\.\d+)?[ \t]*" + _spec_u + r"[ \t]*/[ \t]*$", text[max(0, match.start() - 16):match.start()])):
             continue
-        compound = re.match(r"[/^²³][A-Za-z0-9µμ°℃²³^/().+\-−]*", text[match.end():])
+        # A slash followed by a digit (e.g. 220V/50Hz, 2.4GHz/5GHz, 100°C/212°F, 5V/2A) separates two specs,
+        # not a compound denominator unit like m/s or kg/m³.
+        compound = re.match(r"(?:/(?![ \t]*[+\-−]?\d)|[\^²³])[A-Za-z0-9µμ°℃²³^/().+\-−]*", text[match.end():])
         if compound:
             rate = re.match(r"/s(?![A-Za-z0-9_/^²³()+\-−×*÷=<>≤≥≠≈]|\.[A-Za-z0-9_])", text[match.end():])
             if (language == "en" and unit in {"Gb", "GB"} and rate and
@@ -3104,9 +3107,10 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
         values = [m.group().replace(",", ".") if language in _COMMA_LANGUAGES else m.group() for m in matches]
         covered = token_pattern.sub("", parsed).strip()
         strong = any(v in _RELATIONS or v in {"^", "²", "³", "×", "·", "*", "÷", "√", "∛", "±", "!"} for v in values)
-        strong |= any(v.lower() in {"sin", "cos", "tan", "cot", "csc", "sec", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "log", "ln", "sqrt"} or re.fullmatch(r"log[₀-₉]+", v.lower()) for v in values)
+        strong |= any(v.lower() in {"sin", "cos", "tan", "cot", "csc", "sec", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "log", "ln", "sqrt"} or re.fullmatch(r"log(?:[₀-₉]+|10|2)", v.lower()) for v in values)
         strong |= bool(re.fullmatch(r"[A-Za-z][ \t]*\+[ \t]*[A-Za-z]", parsed))
         strong |= any(v.isdigit() or v in _VULGAR_FRAC_ZH or (language in _COMMA_LANGUAGES and re.fullmatch(_NUM, v)) for v in values) and any(v in {"+", "-", "−", "±", "/"} for v in values)
+        strong |= any(v in _GREEK_ZH for v in values) and any(v in {"+", "-", "−", "±", "/"} for v in values)
         strong |= any("e" in v.lower() and re.fullmatch(_NUM, v) for v in values) and any(v in {"+", "-", "−"} for v in values)
         strong |= any(cue in _context(text, start, end) for cue in cfg["math_cues"][language])
         try:

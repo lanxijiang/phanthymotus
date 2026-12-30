@@ -1517,11 +1517,7 @@ class _TTSNode(Node):
             return self._status_dict()
         if not self._adapter:
             raise RuntimeError("TTS adapter not configured")
-        if self._pub.get_subscription_count() > 0:
-            if self._sub_matched_at is None:
-                self._sub_matched_at = time.monotonic()
-        else:
-            self._sub_matched_at = None
+        self._refresh_sub_match()
         # Dry-run: verify model can synthesize before declaring running. The probe
         # comes from the adapter, not a literal here — see TTSAdapter.dry_run_text.
         if not (self._dry_run_ok and getattr(self._adapter, "reuse_ros_node", False)):
@@ -1601,6 +1597,14 @@ class _TTSNode(Node):
         # between segments was a full synthesis with no audio flowing at all.
         self._text_queue.put((text, trace_id, action_id, self._current_gen(), reading_language))
 
+    def _refresh_sub_match(self) -> Optional[float]:
+        if self._pub.get_subscription_count() > 0:
+            if self._sub_matched_at is None:
+                self._sub_matched_at = time.monotonic()
+        else:
+            self._sub_matched_at = None
+        return self._sub_matched_at
+
     def _wait_for_audio_subscriber(self, matched_at: Optional[float] = None) -> None:
         """Wait briefly for DDS audio subscriber discovery before an unpaced burst."""
         deadline = time.monotonic() + 2.5
@@ -1624,9 +1628,9 @@ class _TTSNode(Node):
 
     @staticmethod
     def _split_text(text: str, max_chars: int = 280) -> list:
-        """按中英文句末标点分段，每段不超过 max_chars 字；长段落优先单独切出首句以降低 TTFT。"""
+        """按中英文句末标点分段，每段不超过 max_chars 字；超过 100 字的多句长文优先单独切出首句以降低 TTFT。"""
         import re as _re
-        if len(text) <= max_chars:
+        if len(text) <= 100:
             return [text]
         sentences = [
             s for s in _re.split(
@@ -1639,11 +1643,15 @@ class _TTSNode(Node):
             return [text]
         segments = []
         start_idx = 0
-        # Emit the first complete sentence alone when it is >= 6 chars so chunk 1
-        # never waits for normalizing 280 chars of an 800-char paragraph.
-        if len(sentences[0]) >= 6:
+        # Emit the first complete sentence alone when it is >= 6 chars (and the
+        # remaining tail is substantial) so chunk 1 never waits for normalizing
+        # the full 220–800 char passage.
+        tail_len = sum(len(s) for s in sentences[1:])
+        if len(sentences[0]) >= 6 and tail_len >= 16:
             segments.append(sentences[0])
             start_idx = 1
+        elif len(text) <= max_chars:
+            return [text]
         current = ""
         for sent in sentences[start_idx:]:
             sep = " " if (current and current[-1].isascii() and sent[0].isascii()) else ""
@@ -1727,15 +1735,7 @@ class _TTSNode(Node):
                 frame_interval = float(getattr(self._adapter, "frame_interval_s", FRAME_INTERVAL_S))
                 prebuf_target = max(1, int(getattr(self._adapter, "prebuf_frames", PREBUF_FRAMES)))
                 wait_for_sub = bool(getattr(self._adapter, "wait_for_audio_subscriber", False))
-                subscriber_matched_at = self._sub_matched_at
-                if wait_for_sub:
-                    if self._pub.get_subscription_count() > 0:
-                        if subscriber_matched_at is None:
-                            subscriber_matched_at = _time.monotonic()
-                            self._sub_matched_at = subscriber_matched_at
-                    else:
-                        subscriber_matched_at = None
-                        self._sub_matched_at = None
+                subscriber_matched_at = self._refresh_sub_match() if wait_for_sub else self._sub_matched_at
                 prebuf = []   # pre-buffer queue
 
                 def publish(frame: bytes) -> None:
@@ -1849,13 +1849,7 @@ class _TTSNode(Node):
                         interrupted = True
                         break
                     if t0 is None and wait_for_sub:
-                        if self._pub.get_subscription_count() > 0:
-                            if subscriber_matched_at is None:
-                                subscriber_matched_at = _time.monotonic()
-                                self._sub_matched_at = subscriber_matched_at
-                        else:
-                            subscriber_matched_at = None
-                            self._sub_matched_at = None
+                        subscriber_matched_at = self._refresh_sub_match()
                     try:
                         frame = frame_queue.get(timeout=0.01 if (t0 is None and wait_for_sub) else 0.1)
                     except queue.Empty:

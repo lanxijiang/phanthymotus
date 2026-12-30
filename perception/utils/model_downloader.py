@@ -1194,9 +1194,10 @@ KOKORO_TRT_ARCHIVES = {
     },
     "phanthyvoice-zh-en": {
         "jp61": {
-            "archive": "phanthyvoice-zh-en-exp8k-jp61-fp32-20261209b.tar.gz",
-            "size": 324730892,
-            "sha256": "991b6678245ff40adcfcf9dfe97ee4d46e1bdd6eca91b9505ca6fb99741a2da4",
+            "archive": "ttsv7-cantonese-step10k-jp61-fp32-20261230.tar.gz",
+            "url": "https://modelscope.cn/models/lanxijiang/ttsv7Cantonese/resolve/420fccb064dbfbe683f4b7a9f12f6a155e3c3db2/ttsv7-cantonese-step10k-jp61-fp32-20261230.tar.gz",
+            "size": 319483703,
+            "sha256": "51e2599f8f2351cb24ed54c2fb7bed884e6d73d4102c8f256f55ac3618ef0f5a",
         },
         "jp511": {
             "archive": "ttsv7-cantonese-step10k-jp511-fp32-20261228.tar.gz",

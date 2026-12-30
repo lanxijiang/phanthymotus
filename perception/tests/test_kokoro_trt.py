@@ -826,3 +826,62 @@ def test_zh_yue_repeated_unit_range_and_trig_brackets(monkeypatch):
         assert "二次方秒" in spk_y and "两次方" not in spk_y
     finally:
         fe._unit_pattern.cache_clear()
+
+
+def test_zh_v4_ranges_slash_specs_ipv4_log10_and_greek_math(monkeypatch):
+    """Ordinal/clock/SI/bare ranges never read '负'; slash specs, bare IPv4, log10, Δx/Δt, and integral fractions normalize."""
+    pytest.importorskip("cn2an")
+    from plugins import kokoro_trt_frontend as fe
+
+    cfg = {
+        "digits": {"zh": ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"]},
+        "operator_words": {"zh": {
+            "less": "小于", "greater": "大于", "le": "小于等于", "ge": "大于等于",
+            "equals": "等于", "ne": "不等于", "approx": "约等于",
+            "plus": "加", "minus": "减", "times": "乘以", "divide": "除以", "pm": "正负",
+            "negative": "负", "positive": "正", "dot": "点", "dash": "杠", "slash": "斜杠",
+            "point": "点", "left": "左括号", "right": "右括号",
+            "square": "的平方", "cube": "的立方", "power": "的{n}次方", "sqrt": "根号",
+        }},
+        "units": {
+            "m": {"zh": ["米"]},
+            "V": {"zh": ["伏"]}, "Hz": {"zh": ["赫兹"]}, "GHz": {"zh": ["吉赫兹"]},
+            "A": {"zh": ["安"]}, "°C": {"zh": ["摄氏度"]}, "°F": {"zh": ["华氏度"]},
+        },
+        "unit_symbol_aliases": {"℃": "°C", "℉": "°F"},
+        "quantity_templates": {},
+        "contextual_units": {"A": {"zh": ["电流"]}},
+        "identifier_prefixes": {"zh": []},
+        "numeric_identifier_prefixes": {"zh": []},
+        "native_abbreviations": {},
+        "technical_code_prefixes": {},
+        "integer_count_nouns": {},
+        "duration_cues": {"zh": []},
+        "ambiguous_clock_cues": {"zh": []},
+        "math_cues": {"zh": []},
+        "constant_words": {"zh": {"π": "派"}},
+        "math_function_words": {"zh": {"log": "对数"}},
+        "letters": {"zh": {"x": "X", "t": "T"}},
+        "literal_symbol_words": {},
+        "version_prefix_words": {},
+    }
+    monkeypatch.setattr(fe, "_config", lambda: cfg)
+    fe._unit_pattern.cache_clear()
+    try:
+        spk1, _ = fe.normalize_notation("第1-3季度上午8-12点，高度0.5-1.5m，pH值6.8-7.2。", "zh")
+        assert "第一到三季度" in spk1 and "八到十二点" in spk1
+        assert "零点五到一点五米" in spk1 and "六点八到七点二" in spk1
+        assert "负" not in spk1
+        spk2, _ = fe.normalize_notation("220V/50Hz，2.4GHz/5GHz，100°C/212°F，12V 3A，5V/2A。", "zh")
+        assert "二百二十伏" in spk2 and "五十赫兹" in spk2
+        assert "二点四吉赫兹" in spk2 and "五吉赫兹" in spk2
+        assert "一百摄氏度" in spk2 and "二百一十二华氏度" in spk2
+        assert "十二伏 三安" in spk2 and "五伏/二安" in spk2
+        spk3, _ = fe.normalize_notation("192.168.1.1", "zh")
+        assert spk3.replace(" ", "") == "一九二点一六八点一点一"
+        spk4, _ = fe.normalize_notation("log10(100)=2，∫₀¹x²dx=1/3，Δx/Δt", "zh")
+        assert "以十为底" in spk4 and "等于二" in spk4
+        assert "等于三分之一" in spk4
+        assert "德尔塔" in spk4 and "除以" in spk4
+    finally:
+        fe._unit_pattern.cache_clear()
