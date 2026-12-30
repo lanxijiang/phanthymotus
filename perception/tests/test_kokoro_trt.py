@@ -761,12 +761,13 @@ def test_first_chunk_split_only_at_natural_punctuation():
 
     clause = " ".join(["ab"] * 15)  # 44 chars
     punct_long = f"{clause}, {clause}, {clause}."
-    parts = kokoro_trt._split_first_chunk(punct_long, max_stop=115)
-    assert len(parts) == 2 and parts[0].endswith(",")
+    parts = kokoro_trt._split_natural_clauses(punct_long, limit=115, preferred=90)
+    assert len(parts) == 2 and parts[0].endswith(",") and all(len(p) <= 115 for p in parts)
     assert "".join(p.replace(" ", "") for p in parts) == punct_long.replace(" ", "")
 
     no_punct = " ".join(["ab"] * 45) + "."
-    assert kokoro_trt._split_first_chunk(no_punct, max_stop=115) == [no_punct]
+    assert kokoro_trt._split_natural_clauses(no_punct, limit=115, preferred=90) == [no_punct]
+    assert kokoro_trt._split_first_chunk(no_punct, max_stop=88) == [no_punct]
 
 
 def test_zh_yue_repeated_unit_range_and_trig_brackets(monkeypatch):
@@ -881,14 +882,14 @@ def test_zh_v4_ranges_slash_specs_ipv4_log10_and_greek_math(monkeypatch):
         assert "等于三分之一" in spk4
         assert "德尔塔" in spk4 and "除以" in spk4
         spk5, _ = fe.normalize_notation(
-            "支持GPT-4、UTF-8、Top-1和15x-20x，220V/50Hz供电，5V/2A快充，湿度40%~60%RH，胜率4/5，手机13812345678，HK$100-HK$200，x→0，||v||₂=5，2H₂+O₂=2H₂O。",
+            "支持GPT-4、GPT-4o、UTF-8、Top-1和15x-20x，220V/50Hz供电，5V/2A快充，湿度40%~60%RH，胜率4/5，手机13812345678，HK$100-HK$200，x→0，||v||₂=5，x||y||z，2H₂+O₂=2H₂O。",
             "zh",
         )
         assert "减" not in spk5 and "亿" not in spk5 and "RH" not in spk5
-        assert "GPT 四" in spk5 and "UTF 八" in spk5 and "Top 一" in spk5 and "十五倍到二十倍" in spk5
+        assert "GPT 四" in spk5 and "GPT 四 O" in spk5 and "UTF 八" in spk5 and "Top 一" in spk5 and "十五倍到二十倍" in spk5
         assert "二百二十伏/五十赫兹供电" in spk5 and "五伏/二安快充" in spk5
         assert "百分之四十到百分之六十" in spk5 and "五分之四" in spk5
-        assert "一三八一二三四五六七八" in spk5 and "一百到二百港元" in spk5
-        assert "X趋近于零" in spk5 and "V的二范数" in spk5 and "加 O 二" in spk5
+        assert "一三八 一二三四 五六七八" in spk5 and "一百到二百港元" in spk5
+        assert "X趋近于零" in spk5 and "V的二范数" in spk5 and "x||y||z" in spk5 and "加 O 二" in spk5
     finally:
         fe._unit_pattern.cache_clear()

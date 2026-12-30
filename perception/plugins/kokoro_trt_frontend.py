@@ -1531,7 +1531,10 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
             r"(?<![A-Za-z0-9_.-])(?P<mob>1[3-9]\d{9})(?![A-Za-z0-9_.-])(?![ \t]*(?:元|块|蚊|万|亿|美|港|欧|人|次|个|台|套|米|克|吨|[%％]))",
             text,
         ):
-            add(match.start(), match.end(), "chinese_mobile", lambda m=match: _digits(m["mob"], "zh", cfg))
+            def zh_mobile(m=match):
+                s = m["mob"]
+                return " ".join(_digits(g, "zh", cfg) for g in (s[:3], s[3:7], s[7:]))
+            add(match.start(), match.end(), "chinese_mobile", zh_mobile)
         # Chinese ratios (e.g. 宽高比 16:9, 长宽比 16:9:1, 比例尺 1:50000) before _CLOCK so 16:9 isn't misread as clock/raw.
         for match in re.finditer(r"(?<![A-Za-z0-9_:])(?P<parts>\d{1,7}(?::\d{1,7}){1,3})(?![A-Za-z0-9_:])", text):
             parts = match["parts"].split(":")
@@ -1970,7 +1973,7 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                 add(match.start(), match.end(), "chinese_eq_fraction",
                     lambda m=match: f"等于{_number(m['den'], 'zh', cfg)}分之{_number(m['num'], 'zh', cfg)}")
         # 5) Vector/matrix norms ‖w‖₂², ||v||₂, ‖w‖_2, ‖w‖₁, ‖w‖
-        for match in re.finditer(r"(?:‖|\|\|)(?P<inner>[A-Za-z0-9+\-− ]+)(?:‖|\|\|)(?:_(?P<p2>[0-9∞])|(?P<p>[₀-₉∞]))?(?P<exp>[²³])?", text):
+        for match in re.finditer(r"(?<![A-Za-z0-9_])(?:‖|\|\|)(?P<inner>[A-Za-z0-9+\-− ]+)(?:‖|\|\|)(?:_(?P<p2>[0-9∞])|(?P<p>[₀-₉∞]))?(?P<exp>[²³])?(?![A-Za-z])", text):
             def zh_norm(m=match):
                 ins = " ".join(c.upper() if c.isalpha() else c for c in m["inner"].strip())
                 ps = ""
@@ -2234,9 +2237,9 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                 ]
                 return m["brand"] + " " + cfg["operator_words"]["zh"]["dot"].join(spoken_parts)
             add(match.start(), match.end(), "chinese_brand_version", zh_brand_ver)
-        # Uppercase & tech-label alphanumeric IDs without mandatory cue (MR-0719, UTF-8, GPT-4, MD-5, Top-1, Llama-3).
+        # Uppercase & tech-label alphanumeric IDs without mandatory cue (MR-0719, UTF-8, GPT-4, GPT-4o, Top-1, Llama-3).
         for match in re.finditer(
-            r"(?<![A-Za-z0-9_])(?P<prefix>[A-Z]{2,6}|[A-Z](?=-\d{2})|Top|Step|Phase|Stage|Level|Layer|Tier|Rank|Part|Type|Model|Llama|Qwen|DeepSeek|Claude|Gemini)-(?P<digits>\d{1,8})(?:-(?P<digits2>\d{2,8}))?(?P<suffix>[A-Z]{0,3})(?![A-Za-z0-9_]|\.\d)",
+            r"(?<![A-Za-z0-9_])(?P<prefix>[A-Z]{2,6}|[A-Z](?=-\d{2})|Top|Step|Phase|Stage|Level|Layer|Tier|Rank|Part|Type|Model|Llama|Qwen|DeepSeek|Claude|Gemini)-(?P<digits>\d{1,8})(?:-(?P<digits2>\d{2,8}))?(?P<suffix>[A-Za-z]{0,3})(?![A-Za-z0-9_]|\.\d)",
             text,
         ):
             if len(match["prefix"]) == 1 and (
@@ -2250,7 +2253,7 @@ def normalize_notation(text: str, language: str, *, lexical_spans=()) -> tuple[s
                        if (not m["prefix"].isupper() and len(m["digits"]) <= 2)
                        else _digits(m["digits"], "zh", cfg))
                 num2 = (" " + _digits(m["digits2"], "zh", cfg)) if m["digits2"] else ""
-                suf = (" " + " ".join(m["suffix"])) if m["suffix"] else ""
+                suf = (" " + " ".join(m["suffix"].upper())) if m["suffix"] else ""
                 return f"{pre} {num}{num2}{suf}"
             add(match.start(), match.end(), "chinese_ticket_code", zh_ticket_code)
         # Finance basis points (bps / bp in bond/rate context -> 个基点, NOT 比特每秒!)
