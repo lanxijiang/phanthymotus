@@ -773,8 +773,11 @@ class KokoroTRTAdapter(TTSAdapter):
         phones = re.sub(r"\s+", " ", phones).strip()
         if not phones:
             return
-        # Keep chunks comfortably under max_duration (512 frames) by splitting long
-        # sentences only at genuine punctuation stops (never mid-clause).
+        # One sentence per inference, not several packed to 220 phonemes: chunks
+        # play back to back, and a short first clause followed by a packed 9 s
+        # chunk ran dry before that chunk was synthesized (Orin 6: it arrived
+        # 0.75 s after its slot, beyond the 0.5 s prebuffer). A sentence takes a
+        # fraction of the previous one's playing time to synthesize.
         bm_limit, bm_pref, _ = _CLAUSE_LIMITS.get(language, (BENCHMARK_MAX_PHONEMES, 90, 88))
 
         def _split_long(sentence):
