@@ -883,5 +883,32 @@ def test_zh_v4_ranges_slash_specs_ipv4_log10_and_greek_math(monkeypatch):
         assert "以十为底" in spk4 and "等于二" in spk4
         assert "等于三分之一" in spk4
         assert "德尔塔" in spk4 and "除以" in spk4
+        spk5, _ = fe.normalize_notation(
+            "下午3-5pm开会，2-4pm来访，10-11am面试，支持GPT-4、GPT-4o、UTF-8、Top-1、C++17、1920x1080和15x-20x，"
+            "220V/50Hz供电，5V/2A快充，湿度40%~60%RH，胜率4/5，地图1:10000，手机13812345678，香港+852 9123 4567，"
+            "HK$100-HK$200，x→0，||v||₂=5，x||y||z，2H₂+O₂=2H₂O。",
+            "zh",
+        )
+        assert "皮米" not in spk5 and "减" not in spk5 and "亿" not in spk5 and "RH" not in spk5
+        assert "下午三点到五点" in spk5 and "下午两点到四点" in spk5 and "上午十点到十一点" in spk5
+        assert "GPT 四" in spk5 and "GPT 四 O" in spk5 and "UTF 八" in spk5 and "Top 一" in spk5
+        assert "C 加加 十七" in spk5 and "一千九百二十乘一千零八十" in spk5 and "十五倍到二十倍" in spk5
+        assert "二百二十伏/五十赫兹供电" in spk5 and "五伏/二安快充" in spk5
+        assert "百分之四十到百分之六十" in spk5 and "五分之四" in spk5 and "地图一比一万" in spk5
+        assert "一三八、一二三四、五六七八" in spk5 and "加八五二、九一二三、四五六七" in spk5
+        assert "一百到二百港元" in spk5 and "X趋近于零" in spk5 and "V的二范数" in spk5 and "x||y||z" in spk5
+        # Mandarin & Cantonese 二/两 normalization (convert safe measures/magnitudes/clocks; protect idioms/ordinals)
+        import cn2an as _cn2an
+        zh_l = fe._apply_han_liang(_cn2an.transform(fe.normalize_notation("2个苹果，2000元，20000人，2小时，下午2点，2-3天", "zh")[0], "an2cn"), "zh")
+        assert zh_l == "两个苹果，两千元，两万人，两小时，下午两点，两到三天"
+        zh_keep = fe._apply_han_liang(_cn2an.transform(fe.normalize_notation("二次开发，二本大学，二年级，二分查找，第2个，12个，2.5米", "zh")[0], "an2cn"), "zh")
+        assert zh_keep == "二次开发，二本大学，二年级，二分查找，第二个，十二个，二点五米"
+        yue_keep = fe._apply_han_liang(_cn2an.transform(fe.normalize_notation("二次开发，二本大学，二年级，下午2点", "yue")[0], "an2cn"), "yue")
+        assert yue_keep == "二次开发，二本大学，二年级，下午两点"
+        # Chinese text adjacent to .SH tickers / filenames / emails must not get swallowed into _ADDRESS
+        spk6, _ = fe.normalize_notation("股票6682.HK和06682.HK及600519.SH，打开config.yaml文件，联系hr@4paradigm.com的邮箱。", "zh")
+        assert "六六八二 点 H K" in spk6 and "零六六八二 点 H K" in spk6 and "六零零五一九 点 S H" in spk6
+        assert fe.protected_spans("打开config.yaml文件") == [(2, 13)]
+        assert fe.protected_spans("联系hr@4paradigm.com的邮箱") == [(2, 18)]
     finally:
         fe._unit_pattern.cache_clear()
