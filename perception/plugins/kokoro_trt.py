@@ -80,7 +80,7 @@ BENCHMARK_MAX_PHONEMES = 115
 # Per-language (clause_limit, clause_preferred, first_chunk_max_stop).
 # Cantonese IPA has ~1.55x chars/syllable (tone superscripts + codas), so scaling
 # per language keeps ~4-6 s natural clauses across zh/en/yue without over-splitting.
-_CLAUSE_LIMITS = {"yue": (185, 145, 118), "zh": (140, 110, 88), "en": (115, 90, 78)}
+_CLAUSE_LIMITS = {"yue": (205, 160, 130), "zh": (140, 110, 88), "en": (115, 90, 78)}
 _FIRST_CHUNK_STOP_RE = re.compile(r'(?:[,;:—，；：、]+)[)\]}\'"’”」』】》]*\s*')
 _EN_YEAR_IPA_RE = re.compile(r"(?:tˈu θˈWz|nˈInt|twˈɛnti)")
 _LANGUAGE_ALIASES = {"yue-cn": "yue", "yue-hk": "yue", "zh-yue": "yue", "cantonese": "yue"}

@@ -46,6 +46,74 @@ _YUE_PUNCT_TO_KOKORO = str.maketrans({
     "「": "“", "」": "”", "『": "“", "』": "”",
     "【": "(", "】": ")", "—": "—", "–": "—", "…": "…",
 })
+# Word-boundary spacing for V3 Cantonese Kokoro-82M (mirrors cantonese_en_kokoro_g2p_v3.py).
+_YUE_COMPOUND_2 = frozenset({
+    "我哋", "你哋", "佢哋", "佢地", "我地", "你地",
+    "唔系", "唔係", "唔好", "唔会", "唔會", "唔知", "唔使", "唔洗", "唔得", "唔该", "唔該",
+    "唔错", "唔錯", "唔明", "唔同", "唔够", "唔夠", "唔怕", "唔准", "唔想", "唔肯", "唔算",
+    "唔似", "唔觉", "唔覺", "唔止", "唔再", "唔包", "唔急", "唔难", "唔難", "唔怪", "唔信", "唔愿", "唔願",
+    "有冇", "系咪", "係咪", "系咩", "係咩", "即系", "即係", "梗系", "梗係", "仲系", "仲係", "真系", "真係", "但系", "但係",
+    "呢个", "呢個", "呢度", "呢边", "呢邊", "呢啲", "呢条", "呢條", "呢次", "呢份", "呢种", "呢種",
+    "呢位", "呢句", "呢张", "呢張", "呢部", "呢款", "呢排", "呢阵", "呢陣", "呢间", "呢間",
+    "嗰个", "嗰個", "嗰度", "嗰边", "嗰邊", "嗰啲", "嗰条", "嗰條", "嗰次", "嗰份", "嗰种", "嗰種",
+    "嗰位", "嗰阵", "嗰陣", "𠮶个", "𠮶個", "𠮶度", "𠮶阵", "𠮶陣",
+    "听日", "聽日", "寻日", "尋日", "琴日", "听朝", "聽朝", "今朝", "今次", "晏昼", "晏晝", "朝早",
+    "而家", "依家", "阵间", "陣間", "头先", "頭先", "点解", "點解", "点样", "點樣", "点算", "點算",
+    "边度", "邊度", "边个", "邊個", "几多", "幾多", "几好", "幾好", "几耐", "幾耐", "几时", "幾時", "几靓", "幾靚",
+    "乜嘢", "做乜", "讲咩", "講咩", "咩事", "同埋", "仲有", "仲未", "仲要", "跟住", "先至", "一齐", "一齊",
+    "屋企", "搞掂", "中意", "鍾意", "钟意", "多谢", "多謝", "好似", "咁样", "咁樣", "少少",
+    "入面", "出面", "里面", "裏面", "隔篱", "隔離", "返工", "放工", "帮衬", "幫襯", "倾偈", "傾偈",
+    "食饭", "食飯", "饮茶", "飲茶", "叹茶", "嘆茶", "抵食", "抵买", "抵買", "得闲", "得閒", "唔通",
+    "畀我", "畀你", "畀佢", "俾我", "俾你", "俾佢", "返嚟", "过嚟", "過嚟", "出嚟", "入嚟", "攞嚟",
+})
+_YUE_COMPOUND_3 = frozenset({
+    "差唔多", "唔单止", "唔單止", "返屋企", "呢阵时", "呢陣時", "嗰阵时", "嗰陣時", "间唔中", "間唔中",
+    "顶唔顺", "頂唔順", "多谢晒", "多謝晒", "辛苦晒", "拜托晒", "拜託晒", "多谢哂", "多謝哂",
+})
+_YUE_CLITIC_ATTACH = frozenset("咗吓埋住晒哂親亲掂\uE002")
+_YUE_HAN_RUN_RE = re.compile(r"[\u4e00-\u9fff\uE002]+")
+
+
+def _build_t2s_char_table(s2hk_json_path: Path) -> dict[int, int]:
+    """1-to-1 Traditional->Simplified char map from s2hk_cantonese.json for consistent jieba segmentation."""
+    tbl = json.loads(s2hk_json_path.read_text(encoding="utf-8"))
+    t2s: dict[str, str] = {}
+    for k, v in tbl.items():
+        if isinstance(v, dict):
+            for sk, sv in v.items():
+                if isinstance(sk, str) and isinstance(sv, str) and len(sk) == 1 and len(sv) == 1 and sk != sv:
+                    t2s.setdefault(sv, sk)
+        elif isinstance(k, str) and isinstance(v, str) and len(k) == 1 and len(v) == 1 and k != v:
+            t2s.setdefault(v, k)
+    return str.maketrans(t2s)
+
+
+def _cantonese_word_ends(text: str, t2s_map: dict[int, int] | None = None) -> set[int]:
+    """Character indices ending a Cantonese word before another Han character."""
+    import jieba
+    seg_src = text.translate(t2s_map) if t2s_map else text
+    ends: set[int] = set()
+    for m in _YUE_HAN_RUN_RE.finditer(seg_src):
+        base, raw = m.start(), jieba.lcut(m.group(0), HMM=False)
+        merged, i, n = [], 0, len(raw)
+        while i < n:
+            if i + 2 < n and (raw[i] + raw[i + 1] + raw[i + 2]) in _YUE_COMPOUND_3:
+                merged.append(raw[i] + raw[i + 1] + raw[i + 2]); i += 3; continue
+            if i + 2 < n and raw[i + 1] == "唔" and len(raw[i]) == 1 and raw[i + 2].startswith(raw[i]):
+                merged.append(raw[i] + raw[i + 1] + raw[i + 2]); i += 3; continue
+            if i + 1 < n and (raw[i] + raw[i + 1]) in _YUE_COMPOUND_2:
+                merged.append(raw[i] + raw[i + 1]); i += 2; continue
+            tok = raw[i]
+            if merged and len(tok) == 1 and tok in _YUE_CLITIC_ATTACH and len(merged[-1]) <= 2:
+                merged[-1] += tok
+            else:
+                merged.append(tok)
+            i += 1
+        pos = base
+        for tok in merged[:-1]:
+            pos += len(tok)
+            ends.add(pos - 1)
+    return ends
 # Zero-mutation jieba word-boundary + pure-linguistic L2 statistical router (zh vs yue).
 # Uses jieba.lcut(run, HMM=False) without mutating global jieba dictionaries (0 extra RAM),
 # respecting Mandarin multi-character word boundaries (e.g. 内部机制 -> ['内部','机制'],
@@ -4177,8 +4245,11 @@ class Frontend:
             self._cr_lengths_by_first = {ch: tuple(sorted(lens, reverse=True)) for ch, lens in _cr_by_first.items()}
             self._cantonese_s2hk = None
             self._cantonese_g2p = None
+            self._cantonese_t2s_map = None
             if "yue" in self._languages:
                 s2hk_table = extra / "s2hk_cantonese.json"
+                if s2hk_table.is_file():
+                    self._cantonese_t2s_map = _build_t2s_char_table(s2hk_table)
                 if (extra / "s2hk_pure.py").is_file() and s2hk_table.is_file():
                     from s2hk_pure import PureS2HK
                     self._cantonese_s2hk = PureS2HK(s2hk_table)
@@ -4800,15 +4871,20 @@ class Frontend:
             prot = [f"\uE000{ord(c):06X}\uE001" if c in keep else c for c in text]
             hk = re.sub(r"\uE000([0-9A-F]{6})\uE001", lambda m: chr(int(m.group(1), 16)),
                         self._cantonese_s2hk.convert("".join(prot)))
+        word_ends = _cantonese_word_ends(text if len(text) == len(hk) else hk, self._cantonese_t2s_map)
         items = self._cantonese_g2p.get_ipa_list(hk)
         parts = []
-        for ch, ipa in items:
+        for idx, (ch, ipa) in enumerate(items):
             if ch == "\uE002":
                 parts.append("haː⁵")
+                if idx in word_ends:
+                    parts.append(" ")
             elif ipa is not None:
                 for sub in ipa.split("."):
                     if sub:
                         parts.append(self._normalize_cantonese_ipa(sub))
+                if idx in word_ends:
+                    parts.append(" ")
             else:
                 mapped = ch.translate(_YUE_PUNCT_TO_KOKORO)
                 if mapped == " " or mapped.isspace():

@@ -1194,10 +1194,10 @@ KOKORO_TRT_ARCHIVES = {
     },
     "phanthyvoice-zh-en": {
         "jp61": {
-            "archive": "ttsv7-cantonese-yueen-v2-step4500-jp61-fp32-20270101.tar.gz",
-            "url": "https://modelscope.cn/models/lanxijiang/ttsv7Cantonese/resolve/0e03c406c79bce50021cd2b9c74527803fdba6d6/ttsv7-cantonese-yueen-v2-step4500-jp61-fp32-20270101.tar.gz",
-            "size": 318620476,
-            "sha256": "b16d864f56a571bd9289b847edf63a37b487a76a50994b0d0f0b9038de71a7a8",
+            "archive": "ttsv7-cantonese-v3-wordspace-broadcast-step6000-jp61-fp32-20270102.tar.gz",
+            "url": "https://modelscope.cn/models/lanxijiang/ttsv7Cantonese/resolve/bad76f440565949ac033c8b3e363bd5acac2584b/ttsv7-cantonese-v3-wordspace-broadcast-step6000-jp61-fp32-20270102.tar.gz",
+            "size": 318650044,
+            "sha256": "df8b6e7ad9ea91e1b64d749a1c4263731613b20c5a2d12d47df9341f2f4ae0d3",
         },
         "jp511": {
             "archive": "ttsv7-cantonese-step10k-jp511-fp32-20261228.tar.gz",
@@ -1247,20 +1247,19 @@ def ensure_kokoro_trt_model(engine: str, model_dir: str, progress_cb=None,
 # The file name carries the version, on COS and on disk alike, so a bump is a new
 # file beside the old one rather than an in-place replace under a running reader.
 #
-# lanxijiang/ttsv7Cantonese @54bf72ec: unified v21-yue lexicon (4,240 entries,
-# 5,494 chinese_readings, 1,877 jieba_phrases, 679 cantonese_readings, 415 units;
-# 0 OOV against 122-vocab, +30 audited v4_v17_lean ZH polyphone fixes, +64 audited
-# Simplified/Traditional YUE polyphone fixes including 时间/发行/招行/工行/码率/
-# 分子/量子/粒子/调频/数一数, and +2 rotation-speed units r/min & r/s); anonymously
-# downloaded back and SHA256-verified.
+# lanxijiang/ttsv7Cantonese @a5c83778: unified v22-yue lexicon (4,240 entries,
+# 5,494 chinese_readings, 1,877 jieba_phrases, 814 cantonese_readings, 415 units;
+# 0 OOV against 122-vocab, +137 audited Simplified/Traditional YUE polyphone fixes
+# including 排行/区间/稳当/店铺/商铺/邮件/附件/固件/插件/调音/重创/屡见不鲜/相位/包络);
+# anonymously downloaded back and SHA256-verified.
 KOKORO_TRT_LEXICON_BASE = (
     "https://modelscope.cn/models/lanxijiang/ttsv7Cantonese/resolve/"
-    "54bf72ecfc23219f7982125c81ac3993a081af3b"
+    "a5c83778c10a9735b70668fbf1b5a307b4dcc1d1"
 )
 KOKORO_TRT_LEXICON = {
-    "frontend_lexicon-v21-yue-20261230.json": {
-        "size": 1637410,
-        "sha256": "1ff71ed6fd5dfe8ebcff389b2eaac4ad93e0bfcbce241e147f4c29d3fbb28be3",
+    "frontend_lexicon-v22-yue-20270102.json": {
+        "size": 2409823,
+        "sha256": "1877c7b3b4b10ece4f80449c2bd1c6fd9e1e109d21a3f11cf47de4024e214f72",
     },
 }
 
